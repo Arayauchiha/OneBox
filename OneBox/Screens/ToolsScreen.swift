@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct ToolsScreen: View {
     @State private var searchText = ""
@@ -8,6 +9,8 @@ struct ToolsScreen: View {
     @State private var showCategoryDetail = false
     @State private var selectedTool: OperationItem?
     @State private var showToolDestination = false
+
+    @EnvironmentObject private var sessionState: SessionState
 
     private var categoryColumns: [GridItem] {
         [GridItem(.adaptive(minimum: 160), spacing: 14)]
@@ -72,7 +75,7 @@ struct ToolsScreen: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        
+
                         if filteredTools.isEmpty {
                             Text("No tools found")
                                 .font(.subheadline)
@@ -147,7 +150,7 @@ struct ToolsScreen: View {
             }
             .navigationDestination(isPresented: $showToolDestination) {
                 if let tool = selectedTool {
-                    ToolDestinationScreen(tool: tool)
+                    ToolDestinationScreen(tool: tool, initialItems: sessionState.selectedItems)
                 } else {
                     EmptyView()
                 }
@@ -163,7 +166,6 @@ struct ToolsScreen: View {
             }
         }
     }
-    
 
     private func toolListCard(_ tools: [OperationItem]) -> some View {
         VStack(spacing: 0) {
@@ -205,7 +207,7 @@ struct ToolsScreen: View {
             }
 
             Spacer()
-            
+
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.tertiary)
@@ -213,34 +215,31 @@ struct ToolsScreen: View {
     }
 
     private func categoryCard(_ category: ToolCategory) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(Color(.tertiarySystemGroupedBackground).opacity(0.35))
+                    .frame(width: 68, height: 68)
+
                 Image(systemName: category.icon)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                    .frame(width: 24, height: 24)
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 26, weight: .regular))
+                    .foregroundStyle(.white)
             }
 
             Text(category.title)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
                 .lineLimit(2)
 
             Text(category.subtitle)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .lineLimit(2)
-
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-        .padding(14)
+        .padding(12)
+        .frame(maxWidth: .infinity)
         .oneBoxGlassCard(cornerRadius: categoryCardCornerRadius)
     }
 
@@ -275,11 +274,13 @@ struct ToolCategoryDetailScreen: View {
     @State private var selectedTool: OperationItem?
     @State private var showToolDestination = false
 
+    @EnvironmentObject private var sessionState: SessionState
+
     private var toolGridColumns: [GridItem] {
         [GridItem(.adaptive(minimum: 150), spacing: 12)]
     }
-    private let cardCornerRadius: CGFloat = 24
     private let pageHorizontalPadding: CGFloat = 16
+    private let cardCornerRadius: CGFloat = 24
 
     private var visibleTools: [OperationItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -294,9 +295,9 @@ struct ToolCategoryDetailScreen: View {
     var body: some View {
         ScrollView {
             detailContent
-            .padding(.horizontal, pageHorizontalPadding)
-            .padding(.top, 8)
-            .padding(.bottom, 28)
+                .padding(.horizontal, pageHorizontalPadding)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(category.title)
@@ -317,7 +318,7 @@ struct ToolCategoryDetailScreen: View {
         )
         .navigationDestination(isPresented: $showToolDestination) {
             if let tool = selectedTool {
-                ToolDestinationScreen(tool: tool)
+                ToolDestinationScreen(tool: tool, initialItems: sessionState.selectedItems)
             } else {
                 EmptyView()
             }
@@ -379,14 +380,6 @@ struct ToolCategoryDetailScreen: View {
         .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
-    private func toggleFavorite(_ tool: OperationItem) {
-        if favoriteToolTitles.contains(tool.title) {
-            favoriteToolTitles.remove(tool.title)
-        } else {
-            favoriteToolTitles.insert(tool.title)
-        }
-    }
-
     private func toolListRow(_ tool: OperationItem) -> some View {
         HStack(spacing: 12) {
             Image(systemName: tool.icon)
@@ -420,12 +413,12 @@ struct ToolCategoryDetailScreen: View {
                 Circle()
                     .fill(Color(.tertiarySystemGroupedBackground).opacity(0.4))
                     .frame(width: 72, height: 72)
-                
+
                 Image(systemName: tool.icon)
                     .font(.system(size: 30, weight: .regular))
                     .foregroundStyle(.white)
             }
-            
+
             Text(tool.title)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white.opacity(0.9))
@@ -441,5 +434,13 @@ struct ToolCategoryDetailScreen: View {
             showToolDestination = true
         }
         .oneBoxGlassCard(cornerRadius: 24, interactive: true)
+    }
+
+    private func toggleFavorite(_ tool: OperationItem) {
+        if favoriteToolTitles.contains(tool.title) {
+            favoriteToolTitles.remove(tool.title)
+        } else {
+            favoriteToolTitles.insert(tool.title)
+        }
     }
 }

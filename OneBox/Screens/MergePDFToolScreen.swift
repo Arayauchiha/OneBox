@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MergePDFToolScreen: View {
+    let initialItems: [ImportSelectionItem]?
+
     @State private var selectedPDFs: [SelectedPDFItem] = []
     @State private var showFileImporter = false
     @State private var isMerging = false
@@ -10,7 +12,7 @@ struct MergePDFToolScreen: View {
     @State private var statusMessage = "Select two or more PDF files to merge."
     @State private var showSequenceEditor = false
     @State private var previewDocument: PreviewDocument?
-    
+
     private let cardCornerRadius: CGFloat = 24
 
     var body: some View {
@@ -31,6 +33,9 @@ struct MergePDFToolScreen: View {
             .navigationDestination(item: $previewDocument) { document in
                 QuickLookDocumentPreview(url: document.url)
                     .ignoresSafeArea()
+            }
+            .onAppear {
+                loadInitialItems()
             }
     }
 
@@ -67,7 +72,7 @@ struct MergePDFToolScreen: View {
             }
             .buttonStyle(.plain)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private var selectedFilesCard: some View {
@@ -117,7 +122,7 @@ struct MergePDFToolScreen: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    
+
                     if selectedPDFs.count > 1 {
                         Button {
                             showSequenceEditor = true
@@ -131,7 +136,7 @@ struct MergePDFToolScreen: View {
                 }
             }
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private var mergeCard: some View {
@@ -166,7 +171,7 @@ struct MergePDFToolScreen: View {
             .buttonStyle(.plain)
             .disabled(selectedPDFs.count < 2 || isMerging)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     @ViewBuilder
@@ -229,7 +234,7 @@ struct MergePDFToolScreen: View {
                     .buttonStyle(.plain)
                 }
             }
-            .cardContainer(cornerRadius: cardCornerRadius)
+            .oneBoxGlassCard(cornerRadius: cardCornerRadius)
         }
     }
 
@@ -298,6 +303,26 @@ struct MergePDFToolScreen: View {
             }
         }
     }
+
+    private func loadInitialItems() {
+        guard let items = initialItems, !selectedPDFs.isEmpty == false else { return }
+
+        let loaded = items.compactMap { item -> SelectedPDFItem? in
+            if let url = item.fileURL {
+                let secured = url.startAccessingSecurityScopedResource()
+                defer { if secured { url.stopAccessingSecurityScopedResource() } }
+
+                guard let doc = PDFDocument(url: url) else { return nil }
+                return SelectedPDFItem(url: url, name: url.lastPathComponent, pageCount: doc.pageCount)
+            }
+            return nil
+        }
+
+        if !loaded.isEmpty {
+            selectedPDFs = loaded
+            statusMessage = "Ready to merge \(loaded.count) documents."
+        }
+    }
 }
 
 private struct SelectedPDFItem: Identifiable {
@@ -325,11 +350,11 @@ private enum PDFMergeService {
         let data = try await Task.detached(priority: .userInitiated) {
             let mergedDoc = PDFDocument()
             var pageIndex = 0
-            
+
             for url in urls {
                 let secured = url.startAccessingSecurityScopedResource()
                 defer { if secured { url.stopAccessingSecurityScopedResource() } }
-                
+
                 if let doc = PDFDocument(url: url) {
                     for i in 0..<doc.pageCount {
                         if let page = doc.page(at: i) {
@@ -339,7 +364,7 @@ private enum PDFMergeService {
                     }
                 }
             }
-            
+
             guard let data = mergedDoc.dataRepresentation() else {
                 throw NSError(domain: "PDFMergeService", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to generate PDF data"])
             }
@@ -347,7 +372,7 @@ private enum PDFMergeService {
         }.value
 
         let recordData = try await MainActor.run {
-            let record = try OneBoxFileStore.savePDF(data: data, fileName: "OneBox-Merged", pageCount: urls.count) // pageCount here is count of docs, but OneBoxFileStore might expect total pages
+            let record = try OneBoxFileStore.savePDF(data: data, fileName: "OneBox-Merged", pageCount: urls.count)
             return (record.fileURL, record.fileName, record.sizeLabel, record.pageCount ?? 0)
         }
 
@@ -415,17 +440,3 @@ private struct PDFSequenceEditorSheet: View {
     }
 }
 
-private extension View {
-    func cardContainer(cornerRadius: CGFloat) -> some View {
-        self
-            .padding(16)
-            .background(
-                Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
-            )
-    }
-}

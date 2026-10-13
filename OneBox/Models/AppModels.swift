@@ -1,6 +1,14 @@
 import Foundation
 import UniformTypeIdentifiers
 import UIKit
+import Combine
+
+final class SessionState: ObservableObject {
+    @Published var activeDocument: ImportedDocument?
+    @Published var selectedItems: [ImportSelectionItem] = []
+    @Published var activeSelectionID: UUID?
+    @Published var isEditing: Bool = false
+}
 
 struct QuickOperation: Identifiable {
     let id = UUID()

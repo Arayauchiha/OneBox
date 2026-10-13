@@ -168,7 +168,7 @@ struct ImageToPDFToolScreen: View {
                 .buttonStyle(.plain)
             }
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private var selectedImagesCard: some View {
@@ -227,7 +227,11 @@ struct ImageToPDFToolScreen: View {
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(.primary)
                                             .padding(6)
-                                            .background(.ultraThinMaterial, in: Circle())
+                                            .background(.regularMaterial.opacity(0.28), in: Circle())
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(Color.white.opacity(0.04), lineWidth: 1)
+                                            )
                                     }
                                     .buttonStyle(.plain)
                                     .padding(5)
@@ -245,7 +249,7 @@ struct ImageToPDFToolScreen: View {
                 }
             }
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private var generateCard: some View {
@@ -294,7 +298,7 @@ struct ImageToPDFToolScreen: View {
             .buttonStyle(.plain)
             .disabled(selectedImages.isEmpty || isGenerating)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     @ViewBuilder
@@ -346,7 +350,7 @@ struct ImageToPDFToolScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-            .cardContainer(cornerRadius: cardCornerRadius)
+            .oneBoxGlassCard(cornerRadius: cardCornerRadius)
         }
     }
 
@@ -669,17 +673,3 @@ private struct ImageSequenceEditorSheet: View {
     }
 }
 
-private extension View {
-    func cardContainer(cornerRadius: CGFloat) -> some View {
-        self
-            .padding(16)
-            .background(
-                Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
-            )
-    }
-}

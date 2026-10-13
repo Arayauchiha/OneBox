@@ -65,7 +65,7 @@ struct BackgroundRemovalToolScreen: View {
             }
             .buttonStyle(.plain)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private func previewCard(_ image: UIImage) -> some View {
@@ -80,7 +80,7 @@ struct BackgroundRemovalToolScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .frame(maxWidth: .infinity)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private var actionCard: some View {
@@ -106,10 +106,12 @@ struct BackgroundRemovalToolScreen: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .applyGlassStyle(prominent: true)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .disabled(isProcessing)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     private func resultCard(_ image: UIImage) -> some View {
@@ -125,7 +127,9 @@ struct BackgroundRemovalToolScreen: View {
                     Label("Save/Share", systemImage: "square.and.arrow.up")
                         .font(.caption.weight(.semibold))
                 }
-                .applyGlassStyle(prominent: false)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
             }
             
             ZStack {
@@ -143,7 +147,7 @@ struct BackgroundRemovalToolScreen: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .frame(maxWidth: .infinity)
         }
-        .cardContainer(cornerRadius: cardCornerRadius)
+        .oneBoxGlassCard(cornerRadius: cardCornerRadius)
     }
 
     // MARK: - Logic Helpers
@@ -206,34 +210,4 @@ struct BackgroundRemovalToolScreen: View {
     }
 }
 
-// MARK: - Native Styling Helpers
-extension View {
-    @ViewBuilder
-    func applyGlassStyle(prominent: Bool) -> some View {
-        if prominent {
-            self.buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-        } else {
-            self.buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.regular)
-        }
-    }
-}
 
-// Re-using cardContainer extension
-private extension View {
-    func cardContainer(cornerRadius: CGFloat) -> some View {
-        self
-            .padding(16)
-            .background(
-                Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.05), lineWidth: 1)
-            )
-    }
-}

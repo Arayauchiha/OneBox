@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var menuProgress: CGFloat = 0
     @State private var quickActionTool: OperationItem?
 
+    @EnvironmentObject private var sessionState: SessionState
+
     private let menuAnimation = Animation.bouncy(duration: 0.42, extraBounce: 0.08)
     private let operations: [QuickOperation] = [
         .init(icon: "doc.richtext", title: "Image to PDF", subtitle: "Convert photos to PDF"),
@@ -28,21 +30,28 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             TabView(selection: $selectedTab) {
-                Tab("Home", systemImage: "house", value: .home) {
+                Tab("Home", systemImage: "house", value: MainTab.home) {
                     HomeScreen()
                 }
 
-                Tab("Tools", systemImage: "wrench.and.screwdriver", value: .tools) {
+                Tab("Tools", systemImage: "wrench.and.screwdriver", value: MainTab.tools) {
                     ToolsScreen()
                 }
 
-                Tab("Files", systemImage: "folder", value: .files) {
+                Tab("Files", systemImage: "folder", value: MainTab.files) {
                     FilesScreen()
                 }
 
-                Tab("Add", systemImage: "plus", value: .create, role: .search) {
-                    Color.clear
-                        .accessibilityHidden(true)
+                if #available(iOS 27.0, *) {
+                    Tab("Add", systemImage: "plus", value: MainTab.create, role: .prominent) {
+                        Color.clear
+                            .accessibilityHidden(true)
+                    }
+                } else {
+                    Tab("Add", systemImage: "plus", value: MainTab.create, role: .search) {
+                        Color.clear
+                            .accessibilityHidden(true)
+                    }
                 }
             }
 
@@ -59,11 +68,16 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, 20)
-            .padding(.bottom, verticalSizeClass == .compact ? 16 : 92)
+            .padding(.bottom, verticalSizeClass == .compact ? 28 : 120)
             .allowsHitTesting(menuProgress > 0.01)
+            .zIndex(100)
+            .ignoresSafeArea(edges: .bottom)
+
+            // (No overlay Add button — Add tab is now a separate search-role tab)
         }
         .onChange(of: selectedTab) { _, newValue in
             if newValue == .create {
+                // keep the visible tab unchanged and toggle the floating cluster
                 selectedTab = previousTab
                 withAnimation(menuAnimation) {
                     menuProgress = menuProgress > 0.5 ? 0 : 1
@@ -77,7 +91,7 @@ struct ContentView: View {
         }
         .sheet(item: $quickActionTool) { tool in
             NavigationStack {
-                ToolDestinationScreen(tool: tool)
+                ToolDestinationScreen(tool: tool, initialItems: sessionState.selectedItems)
             }
         }
     }
@@ -109,4 +123,5 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environmentObject(SessionState())
 }

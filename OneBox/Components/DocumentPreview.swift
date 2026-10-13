@@ -18,15 +18,11 @@ struct DocumentPreview: View {
                 .padding(8)
 
             if let image = document.previewImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
+                LiveTextImageView(image: image)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(12)
             } else if let pdfThumbnail {
-                Image(uiImage: pdfThumbnail)
-                    .resizable()
-                    .scaledToFit()
+                LiveTextImageView(image: pdfThumbnail)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(12)
             } else {

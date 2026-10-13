@@ -298,7 +298,11 @@ struct OCRToolScreen: View {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(.regularMaterial.opacity(0.28), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.04), lineWidth: 1)
+            )
             .padding(.bottom, 40)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }

@@ -6,30 +6,22 @@ struct FloatingActionCluster: View {
     let onOperationTap: (QuickOperation) -> Void
 
     private func itemOffset(index: Int) -> CGSize {
-        let spacing: CGFloat = 60
-        let start: CGFloat = 12
+        let spacing: CGFloat = 58
+        let start: CGFloat = 10
         let y = -((start + (CGFloat(index) * spacing)) * progress)
         return CGSize(width: 0, height: y)
     }
 
     private func itemReveal(index: Int) -> CGFloat {
-        let threshold = CGFloat(index) * 0.06
+        let threshold = CGFloat(index) * 0.05
         let range = max(1 - threshold, 0.001)
         return min(max((progress - threshold) / range, 0), 1)
     }
 
     var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                GlassEffectContainer(spacing: 12) {
-                    clusterContent
-                }
-            } else {
-                clusterContent
-            }
-        }
-        .frame(width: 240, height: 430, alignment: .bottomTrailing)
-        .opacity(progress)
+        clusterContent
+            .frame(width: 280, height: 440, alignment: .bottomTrailing)
+            .opacity(progress)
     }
 
     private var clusterContent: some View {
@@ -38,7 +30,7 @@ struct FloatingActionCluster: View {
                 let offset = itemOffset(index: index)
                 let reveal = itemReveal(index: index)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     operationLabel(operation)
                         .opacity(reveal)
 
@@ -46,12 +38,17 @@ struct FloatingActionCluster: View {
                         onOperationTap(operation)
                     } label: {
                         Image(systemName: operation.icon)
-                            .font(.title3.weight(.semibold))
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.primary)
                             .frame(width: 50, height: 50)
                     }
                     .buttonStyle(.plain)
-                    .modifier(LiquidGlassFABButtonStyle())
-                    .shadow(color: Color.black.opacity(0.16), radius: 8, x: 0, y: 4)
+                    .background(.ultraThickMaterial, in: Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 4)
                 }
                 .offset(offset)
                 .scaleEffect(0.75 + (0.25 * reveal), anchor: .bottomTrailing)
@@ -62,46 +59,22 @@ struct FloatingActionCluster: View {
     }
 
     private func operationLabel(_ operation: QuickOperation) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
+        VStack(alignment: .trailing, spacing: 2) {
             Text(operation.title)
-                .font(.caption.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
             Text(operation.subtitle)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.trailing)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .modifier(LiquidGlassFABLabelStyle())
-    }
-}
-
-private struct LiquidGlassFABButtonStyle: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content
-                .glassEffect(.regular.interactive(), in: .circle)
-        } else {
-            content
-                .background(.regularMaterial, in: Circle())
-                .overlay(
-                    Circle()
-                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
-                )
-        }
-    }
-}
-
-private struct LiquidGlassFABLabelStyle: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content
-                .glassEffect(.regular, in: .capsule)
-        } else {
-            content
-                .background(.ultraThinMaterial, in: Capsule())
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThickMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 3)
     }
 }

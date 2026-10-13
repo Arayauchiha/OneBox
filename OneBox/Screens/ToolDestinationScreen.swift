@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct ToolDestinationScreen: View {
     let tool: OperationItem
@@ -12,9 +13,9 @@ struct ToolDestinationScreen: View {
             case "Image to PDF", "Convert to PDF":
                 ImageToPDFToolScreen(initialItems: initialItems)
             case "Merge PDF", "Merge":
-                MergePDFToolScreen()
+                MergePDFToolScreen(initialItems: initialItems)
             case "Compress PDF", "Compress":
-                CompressPDFToolScreen()
+                CompressPDFToolScreen(initialItems: initialItems)
             case "OCR":
                 OCRToolScreen(initialItems: initialItems)
             case "Background Remove":

@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CompressPDFToolScreen: View {
+    let initialItems: [ImportSelectionItem]?
+
     @State private var selectedPDF: URL?
     @State private var showFileImporter = false
     @State private var isCompressing = false
@@ -10,14 +12,14 @@ struct CompressPDFToolScreen: View {
     @State private var statusMessage = "Select a PDF file to compress."
     @State private var previewDocument: PreviewDocument?
     @State private var compressionLevel: CompressionLevel = .medium
-    
+
     private let cardCornerRadius: CGFloat = 24
 
     enum CompressionLevel: String, CaseIterable, Identifiable {
         case low = "Low"
         case medium = "Medium"
         case high = "High"
-        
+
         var id: String { rawValue }
         var description: String {
             switch self {
@@ -43,6 +45,9 @@ struct CompressPDFToolScreen: View {
             .navigationDestination(item: $previewDocument) { document in
                 QuickLookDocumentPreview(url: document.url)
                     .ignoresSafeArea()
+            }
+            .onAppear {
+                loadInitialItems()
             }
     }
 
@@ -76,7 +81,7 @@ struct CompressPDFToolScreen: View {
                         Text(selectedPDF.lastPathComponent)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        
+
                         if let size = try? selectedPDF.resourceValues(forKeys: [.fileSizeKey]).fileSize {
                             Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
                                 .font(.caption)
@@ -189,7 +194,7 @@ struct CompressPDFToolScreen: View {
                         Text("\(output.pageCount) pages • \(output.sizeLabel)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        
+
                         if let savings = output.savingsLabel {
                             Text("Reduced by \(savings)")
                                 .font(.caption.weight(.bold))
@@ -261,6 +266,17 @@ struct CompressPDFToolScreen: View {
             }
         }
     }
+
+    private func loadInitialItems() {
+        guard let items = initialItems, selectedPDF == nil else { return }
+
+        // Find the first PDF file in the initial items
+        let pdfURL = items.first(where: { $0.fileURL?.pathExtension.lowercased() == "pdf" })?.fileURL
+        if let url = pdfURL {
+            selectedPDF = url
+            statusMessage = "Ready to compress file."
+        }
+    }
 }
 
 private struct PDFOutput {
@@ -281,17 +297,17 @@ private enum PDFCompressionService {
     nonisolated static func compressPDF(at url: URL, level: CompressPDFToolScreen.CompressionLevel) async throws -> PDFOutput {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        
+
         let originalSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-        
+
         // --- HYBRID COMPRESSION LOGIC ---
         // 1. Try Professional API First
         // 2. Fallback to Native Rasterization if API key is missing or request fails
-        
+
         var finalData: Data?
         var finalPageCount: Int = 0
         var wasAPISuccess = false
-        
+
         if await OneBoxSecrets.hasValidPDFCoKey {
             do {
                 finalData = try await PDFCoService.compressPDF(at: url)
@@ -301,20 +317,21 @@ private enum PDFCompressionService {
                 print("PDF.co API failed, falling back to native: \(error)")
             }
         }
-        
+
         // Fallback to Native if API didn't happen or failed
         if finalData == nil {
             let (data, pageCount) = try await performNativeCompression(at: url, level: level)
             finalData = data
             finalPageCount = pageCount
         }
-        
+
         guard let data = finalData else {
             throw NSError(domain: "PDFCompressionService", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to generate compressed PDF"])
         }
 
+        let isAPISuccess = wasAPISuccess
         let recordData = try await MainActor.run {
-            let prefix = wasAPISuccess ? "OneBox-Pro" : "OneBox-Native"
+            let prefix = isAPISuccess ? "OneBox-Pro" : "OneBox-Native"
             let record = try OneBoxFileStore.savePDF(data: data, fileName: prefix, pageCount: finalPageCount)
             return (record.fileURL, record.fileName, record.sizeLabel, record.pageCount ?? 0)
         }
@@ -323,7 +340,7 @@ private enum PDFCompressionService {
         let fileName = recordData.1
         let sizeLabel = recordData.2
         let totalPagesResult = recordData.3
-        
+
         let newSize = (try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         let savings: String? = {
             if originalSize > newSize && originalSize > 0 {
@@ -332,7 +349,7 @@ private enum PDFCompressionService {
             }
             return nil
         }()
-        
+
         let previewImage = PDFDocument(url: outputURL)?.page(at: 0)?.thumbnail(of: CGSize(width: 140, height: 180), for: .mediaBox)
 
         return PDFOutput(
@@ -344,26 +361,26 @@ private enum PDFCompressionService {
             savingsLabel: savings
         )
     }
-    
+
     /// Our high-quality native fallback method
     private static func performNativeCompression(at url: URL, level: CompressPDFToolScreen.CompressionLevel) async throws -> (Data, Int) {
         guard let doc = PDFDocument(url: url) else {
             throw NSError(domain: "PDFCompressionService", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to open PDF"])
         }
-        
+
         let pageCount = doc.pageCount
         let format = UIGraphicsPDFRendererFormat()
         let renderer = UIGraphicsPDFRenderer(bounds: .zero, format: format)
-        
+
         let scale: CGFloat
         let quality: CGFloat
-        
+
         switch level {
         case .low: scale = 2.0; quality = 0.8
         case .medium: scale = 1.5; quality = 0.5
         case .high: scale = 1.0; quality = 0.3
         }
-        
+
         let pdfData = renderer.pdfData { context in
             for i in 0..<pageCount {
                 guard let page = doc.page(at: i) else { continue }

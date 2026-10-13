@@ -2,27 +2,62 @@ import PhotosUI
 import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
+import VisionKit
 
 struct HomeScreen: View {
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var sessionState: SessionState
 
     @State private var showFileImporter = false
     @State private var showPhotosPicker = false
     @State private var showCameraPicker = false
+    @State private var showDocumentScanner = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
-    @State private var selectedImportItems: [ImportSelectionItem] = []
-    @State private var activeSelectionID: UUID?
-    @State private var showImportOptions = false
     @State private var importStatusText = "No recent import"
-    @State private var importedDocument: ImportedDocument?
     @State private var showWorkspace = false
     @State private var storedFiles: [StoredAppFile] = []
     @State private var filePendingRename: StoredAppFile?
     @State private var renameText = ""
     @State private var showingRenameAlert = false
+    @State private var showImportOptions = false
 
     private var recentFiles: [StoredAppFile] {
         Array(storedFiles.prefix(6))
+    }
+
+    @ViewBuilder
+    private func recentFileRow(_ file: StoredAppFile) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: file.iconName)
+                .font(.body.weight(.medium))
+                .frame(width: 32, height: 32)
+                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(file.fileName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+
+                HStack(spacing: 8) {
+                    Text(file.typeLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    if file.kind == .pdf, let pageCount = file.pageCount {
+                        Text("\(pageCount) pages")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(file.sizeLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+        }
+        .padding(12)
     }
 
     var body: some View {
@@ -97,14 +132,32 @@ struct HomeScreen: View {
             .sheet(isPresented: $showCameraPicker) {
                 CameraPickerView(isPresented: $showCameraPicker) { image in
                     if let image {
-                        selectedImportItems = [ImportSelectionItem.fromCamera(image: image)]
-                        refreshImportedDocumentFromSelections()
+                        let importItem = ImportSelectionItem.fromCamera(image: image)
+                        sessionState.selectedItems = [importItem]
+                        sessionState.activeSelectionID = importItem.id
+                        sessionState.activeDocument = ImportedDocument.fromSelections([importItem])
                         importStatusText = "Captured 1 photo"
                     } else {
                         importStatusText = "Camera cancelled"
                     }
                 }
                 .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showDocumentScanner) {
+                DocumentScannerView(
+                    onCancel: { importStatusText = "Scan cancelled" },
+                    onFail: { _ in importStatusText = "Document scanner failed" },
+                    onComplete: { images in
+                        guard !images.isEmpty else { return }
+                        let importItems = images.enumerated().map { index, image in
+                            ImportSelectionItem.fromCamera(image: image)
+                        }
+                        sessionState.selectedItems = importItems
+                        sessionState.activeSelectionID = importItems.first?.id
+                        sessionState.activeDocument = ImportedDocument.fromSelections(importItems)
+                        importStatusText = "Scanned \(images.count) page\(images.count == 1 ? "" : "s")"
+                    }
+                )
             }
             .onChange(of: selectedPhotoItems) { _, newItems in
                 handlePhotoSelections(newItems)
@@ -131,6 +184,16 @@ struct HomeScreen: View {
             }
             .confirmationDialog("Import Document", isPresented: $showImportOptions, titleVisibility: .visible) {
                 Button {
+                    if VNDocumentCameraViewController.isSupported {
+                        showDocumentScanner = true
+                    } else {
+                        importStatusText = "Document scanner not supported on this device"
+                    }
+                } label: {
+                    Label("Scan Document", systemImage: "doc.viewfinder")
+                }
+
+                Button {
                     showPhotosPicker = true
                 } label: {
                     Label("Photo Library", systemImage: "photo.on.rectangle")
@@ -155,39 +218,14 @@ struct HomeScreen: View {
         }
     }
 
-    private func recentFileRow(_ file: StoredAppFile) -> some View {
-        HStack(spacing: 14) {
-            HomeFileThumbnailView(file: file)
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(file.fileName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-
-                let pagesText = file.pageCount.map { " • \($0) pages" } ?? ""
-                Text("\(file.createdAt.formatted(date: .abbreviated, time: .shortened)) • \(file.sizeLabel)\(pagesText)")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(16)
-    }
-
     @ViewBuilder
     private var heroContent: some View {
-        if let document = importedDocument {
+        if let document = sessionState.activeDocument {
             ImportedHeroCard(
                 document: document,
                 previewDocument: heroPreviewDocument,
-                selectedItems: selectedImportItems,
-                activeSelectedItemID: activeSelectionID,
+                selectedItems: sessionState.selectedItems,
+                activeSelectedItemID: sessionState.activeSelectionID,
                 onReplaceFromPhotos: {
                     showPhotosPicker = true
                 },
@@ -203,8 +241,9 @@ struct HomeScreen: View {
                 },
                 onCancel: {
                     withAnimation(.easeInOut(duration: 0.22)) {
-                        selectedImportItems = []
-                        importedDocument = nil
+                        sessionState.selectedItems = []
+                        sessionState.activeSelectionID = nil
+                        sessionState.activeDocument = nil
                         importStatusText = "No recent import"
                     }
                 },
@@ -213,18 +252,17 @@ struct HomeScreen: View {
                 },
                 showActionButtons: true,
                 onRemoveSelectedItem: { id in
-                    selectedImportItems.removeAll { $0.id == id }
-                    if activeSelectionID == id {
-                        activeSelectionID = selectedImportItems.first?.id
+                    sessionState.selectedItems.removeAll { $0.id == id }
+                    if sessionState.activeSelectionID == id {
+                        sessionState.activeSelectionID = sessionState.selectedItems.first?.id
                     }
-                    refreshImportedDocumentFromSelections()
-                    if selectedImportItems.isEmpty {
+                    sessionState.activeDocument = ImportedDocument.fromSelections(sessionState.selectedItems)
+                    if sessionState.selectedItems.isEmpty {
                         importStatusText = "No recent import"
                     }
-                }
-                ,
+                },
                 onSelectSelectedItem: { id in
-                    activeSelectionID = id
+                    sessionState.activeSelectionID = id
                 }
             )
             .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -245,12 +283,12 @@ struct HomeScreen: View {
 
     @ViewBuilder
     private func workspaceDestination() -> some View {
-        if let document = importedDocument {
+        if let document = sessionState.activeDocument {
             DocumentWorkspaceScreen(
                 document: document,
                 previewDocument: heroPreviewDocument,
-                selectedItems: selectedImportItems,
-                activeSelectedItemID: activeSelectionID,
+                selectedItems: sessionState.selectedItems,
+                activeSelectedItemID: sessionState.activeSelectionID,
                 onReplaceFromPhotos: {
                     showWorkspace = false
                     DispatchQueue.main.async {
@@ -275,24 +313,24 @@ struct HomeScreen: View {
                 },
                 onCancelDocument: {
                     showWorkspace = false
-                    selectedImportItems = []
-                    importedDocument = nil
+                    sessionState.selectedItems = []
+                    sessionState.activeSelectionID = nil
+                    sessionState.activeDocument = nil
                     importStatusText = "No recent import"
                 },
                 onRemoveSelectedItem: { id in
-                    selectedImportItems.removeAll { $0.id == id }
-                    if activeSelectionID == id {
-                        activeSelectionID = selectedImportItems.first?.id
+                    sessionState.selectedItems.removeAll { $0.id == id }
+                    if sessionState.activeSelectionID == id {
+                        sessionState.activeSelectionID = sessionState.selectedItems.first?.id
                     }
-                    refreshImportedDocumentFromSelections()
-                    if selectedImportItems.isEmpty {
+                    sessionState.activeDocument = ImportedDocument.fromSelections(sessionState.selectedItems)
+                    if sessionState.selectedItems.isEmpty {
                         showWorkspace = false
                         importStatusText = "No recent import"
                     }
-                }
-                ,
+                },
                 onSelectSelectedItem: { id in
-                    activeSelectionID = id
+                    sessionState.activeSelectionID = id
                 }
             )
         } else {
@@ -303,10 +341,11 @@ struct HomeScreen: View {
     private func handleFileImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
+            let importItems = urls.map(ImportSelectionItem.fromFile)
+            sessionState.selectedItems = importItems
+            sessionState.activeSelectionID = importItems.first?.id
+            sessionState.activeDocument = ImportedDocument.fromSelections(importItems)
             importStatusText = "Imported \(urls.count) file\(urls.count == 1 ? "" : "s")"
-            selectedImportItems = urls.map(ImportSelectionItem.fromFile)
-            activeSelectionID = selectedImportItems.first?.id
-            refreshImportedDocumentFromSelections()
         case .failure:
             importStatusText = "Import failed"
         }
@@ -326,11 +365,12 @@ struct HomeScreen: View {
 
             await MainActor.run {
                 if !loadedImages.isEmpty {
-                    selectedImportItems = loadedImages.enumerated().map { index, element in
+                    let importItems = loadedImages.enumerated().map { index, element in
                         ImportSelectionItem.fromPhoto(image: element.image, byteCount: element.bytes, index: index)
                     }
-                    activeSelectionID = selectedImportItems.first?.id
-                    refreshImportedDocumentFromSelections()
+                    sessionState.selectedItems = importItems
+                    sessionState.activeSelectionID = importItems.first?.id
+                    sessionState.activeDocument = ImportedDocument.fromSelections(importItems)
                     importStatusText = "Imported \(loadedImages.count) photo\(loadedImages.count == 1 ? "" : "s")"
                 } else {
                     importStatusText = "Photo import failed"
@@ -340,14 +380,10 @@ struct HomeScreen: View {
         }
     }
 
-    private func refreshImportedDocumentFromSelections() {
-        importedDocument = ImportedDocument.fromSelections(selectedImportItems)
-    }
-
     private var heroPreviewDocument: ImportedDocument? {
-        guard let document = importedDocument else { return nil }
-        guard let activeSelectionID,
-              let selectedItem = selectedImportItems.first(where: { $0.id == activeSelectionID }) else {
+        guard let document = sessionState.activeDocument else { return nil }
+        guard let activeSelectionID = sessionState.activeSelectionID,
+              let selectedItem = sessionState.selectedItems.first(where: { $0.id == activeSelectionID }) else {
             return document
         }
 

@@ -1,5 +1,6 @@
 import QuickLook
 import SwiftUI
+import Combine
 
 struct QuickLookDocumentPreview: UIViewControllerRepresentable {
     let url: URL
