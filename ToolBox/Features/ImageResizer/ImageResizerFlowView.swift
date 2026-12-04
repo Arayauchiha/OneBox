@@ -23,12 +23,9 @@ struct ImageResizerFlowView: View {
                 Task { await viewModel.loadSelection() }
             }
             .onAppear {
-                if viewModel.stage == .pick && viewModel.images.isEmpty {
-                    if let imported {
-                        viewModel.preload(imported.items)
-                    } else {
-                        viewModel.isPickerPresented = true
-                    }
+                if viewModel.stage == .pick && viewModel.images.isEmpty,
+                   let imported {
+                    viewModel.preload(imported.items)
                 }
             }
             .alert("Image Resizer", isPresented: Binding(

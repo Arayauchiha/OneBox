@@ -6,7 +6,12 @@ import QuickLook
 
 struct HomeView: View {
     @Environment(AppState.self) private var appState
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @State private var viewModel = HomeViewModel()
+
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
     @Query(sort: \ProcessedFile.createdAt, order: .reverse)
     private var recentFiles: [ProcessedFile]
     @Environment(\.modelContext) private var modelContext
@@ -49,6 +54,7 @@ struct HomeView: View {
                             ImportDropZone(
                                 stagedMedia: appState.stagedMedia,
                                 thumbnail: appState.stagedThumbnail,
+                                thumbnails: appState.stagedThumbnails,
                                 title: appState.stagedTitle,
                                 detail: appState.stagedDetail,
                                 isLoading: appState.isLoadingStaged,
@@ -128,6 +134,7 @@ struct HomeView: View {
                 Text(viewModel.importAlert ?? "")
             }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 
     // MARK: - Import
@@ -148,7 +155,7 @@ struct HomeView: View {
     private func finishImport(_ items: [ImportedItem]) {
         viewModel.isImporting = false
         guard let media = ImportService.makeMedia(from: items) else {
-            items.forEach { try? FileManager.default.removeItem(at: $0.url.deletingLastPathComponent()) }
+            items.forEach { ImportService.discardItem($0) }
             viewModel.importAlert = items.isEmpty
                 ? "That file couldn't be opened. If it's in iCloud, wait for it to download and try again."
                 : "OneBox works with PDFs and images. That file type isn't supported yet."
@@ -188,11 +195,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .background(AppColors.card, in: RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                    .strokeBorder(AppColors.cardStroke, lineWidth: 1)
-            )
+            .modifier(TranslucentGlassCardModifier(cornerRadius: AppRadius.medium))
             .padding(.horizontal, AppSpacing.lg)
         }
     }
@@ -201,21 +204,60 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             SectionHeader(title: "Quick Actions", actionTitle: "All Tools", action: onSeeAllTools)
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: AppSpacing.md),
-                    GridItem(.flexible(), spacing: AppSpacing.md)
-                ],
-                spacing: AppSpacing.md
-            ) {
-                ForEach(viewModel.quickActions) { tool in
-                    Button { handleToolSelection(tool) } label: {
-                        QuickToolTile(tool: tool)
+            if isWarmOrganic {
+                warmOrganicQuickActions
+                    .padding(.horizontal, AppSpacing.lg)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: AppSpacing.md),
+                        GridItem(.flexible(), spacing: AppSpacing.md)
+                    ],
+                    spacing: AppSpacing.md
+                ) {
+                    ForEach(viewModel.quickActions) { tool in
+                        Button { handleToolSelection(tool) } label: {
+                            QuickToolTile(tool: tool)
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
                     }
-                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, AppSpacing.lg)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var warmOrganicQuickActions: some View {
+        let actions = viewModel.quickActions
+        VStack(spacing: AppSpacing.md) {
+            if let first = actions.first {
+                Button { handleToolSelection(first) } label: {
+                    WarmOrganicActionCard(tool: first, palette: WarmOrganicTokens.palette(for: first.id), isFullWidth: true)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+            }
+
+            if actions.count >= 3 {
+                HStack(spacing: AppSpacing.md) {
+                    Button { handleToolSelection(actions[1]) } label: {
+                        WarmOrganicActionCard(tool: actions[1], palette: WarmOrganicTokens.palette(for: actions[1].id), isFullWidth: false)
+                    }
+                    .buttonStyle(ScalePressButtonStyle())
+
+                    Button { handleToolSelection(actions[2]) } label: {
+                        WarmOrganicActionCard(tool: actions[2], palette: WarmOrganicTokens.palette(for: actions[2].id), isFullWidth: false)
+                    }
+                    .buttonStyle(ScalePressButtonStyle())
                 }
             }
-            .padding(.horizontal, AppSpacing.lg)
+
+            if actions.count >= 4 {
+                Button { handleToolSelection(actions[3]) } label: {
+                    WarmOrganicActionCard(tool: actions[3], palette: WarmOrganicTokens.palette(for: actions[3].id), isFullWidth: true)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+            }
         }
     }
 
@@ -365,6 +407,63 @@ private struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
+private struct WarmOrganicActionCard: View {
+    let tool: Tool
+    let palette: WarmOrganicTokens.BotanicalPalette
+    let isFullWidth: Bool
+
+    var body: some View {
+        Group {
+            if isFullWidth {
+                HStack(spacing: 14) {
+                    iconSquircle
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tool.title)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(tool.subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(palette.text.opacity(0.5))
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    iconSquircle
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tool.title)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(tool.subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusCard, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var iconSquircle: some View {
+        Image(systemName: tool.icon)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 42, height: 42)
+            .background(palette.iconBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusIcon, style: .continuous))
+    }
+}
+
 private struct QuickToolTile: View {
     let tool: Tool
 
@@ -390,11 +489,7 @@ private struct QuickToolTile: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppColors.card, in: RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                .strokeBorder(AppColors.cardStroke, lineWidth: 1)
-        }
+        .modifier(TranslucentGlassCardModifier(cornerRadius: 20))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }

@@ -18,6 +18,7 @@ final class AppState {
 
     var stagedMedia: ImportedMedia? = nil
     var stagedThumbnail: UIImage? = nil
+    var stagedThumbnails: [UIImage] = []
     var stagedTitle: String = ""
     var stagedDetail: String = ""
     var isLoadingStaged: Bool = false
@@ -38,17 +39,19 @@ final class AppState {
         }
         stagedMedia = media
         stagedThumbnail = nil
+        stagedThumbnails = []
         let initial = ImportService.initialSummary(for: media)
         stagedTitle = initial.title
         stagedDetail = initial.detail
         isLoadingStaged = true
 
         Task {
-            async let thumb = ImportService.previewImage(for: media)
+            async let thumbs = ImportService.previewImages(for: media)
             async let sum = ImportService.summary(for: media)
-            let (thumbnail, summary) = await (thumb, sum)
+            let (thumbnails, summary) = await (thumbs, sum)
             guard stagedMedia?.id == media.id else { return }
-            self.stagedThumbnail = thumbnail
+            self.stagedThumbnails = thumbnails
+            self.stagedThumbnail = thumbnails.first
             self.stagedTitle = summary.title
             self.stagedDetail = summary.detail
             self.isLoadingStaged = false
@@ -61,6 +64,7 @@ final class AppState {
         }
         stagedMedia = nil
         stagedThumbnail = nil
+        stagedThumbnails = []
         stagedTitle = ""
         stagedDetail = ""
         isLoadingStaged = false

@@ -5,9 +5,29 @@ import SwiftUI
 private struct HeroGlassModifier: ViewModifier {
     var isInteractive: Bool = true
     var isTargeted: Bool = false
+    var isWarmOrganic: Bool = false
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if isWarmOrganic {
+            content
+                .background {
+                    ZStack(alignment: .topTrailing) {
+                        WarmOrganicTokens.heroBg
+
+                        Circle()
+                            .fill(WarmOrganicTokens.heroBlob)
+                            .frame(width: 148, height: 148)
+                            .offset(x: 38, y: -42)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusHero, style: .continuous))
+                }
+                .overlay {
+                    if isTargeted {
+                        RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusHero, style: .continuous)
+                            .strokeBorder(WarmOrganicTokens.textPrimary, lineWidth: 2)
+                    }
+                }
+        } else if #available(iOS 26.0, *) {
             content
                 .glassEffect(
                     isInteractive ? .regular.interactive() : .regular,
@@ -38,10 +58,20 @@ private struct HeroGlassModifier: ViewModifier {
 }
 
 private struct GlassPillModifier: ViewModifier {
+    var isWarmOrganic: Bool = false
+
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(
+                    isWarmOrganic
+                        ? .regular.tint(Color.black.opacity(0.06)).interactive()
+                        : .regular.interactive(),
+                    in: .capsule
+                )
+        } else if isWarmOrganic {
+            content
+                .background(Color.white.opacity(0.22), in: Capsule())
         } else {
             content
                 .background(Capsule().fill(.ultraThinMaterial))
@@ -52,14 +82,20 @@ private struct GlassPillModifier: ViewModifier {
 
 private struct GlassCircleModifier: ViewModifier {
     var isInteractive: Bool = true
+    var isWarmOrganic: Bool = false
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
                 .glassEffect(
-                    isInteractive ? .regular.interactive() : .regular,
+                    isWarmOrganic
+                        ? (isInteractive ? .regular.tint(Color.black.opacity(0.06)).interactive() : .regular.tint(Color.black.opacity(0.06)))
+                        : (isInteractive ? .regular.interactive() : .regular),
                     in: .circle
                 )
+        } else if isWarmOrganic {
+            content
+                .background(WarmOrganicTokens.heroAccent, in: Circle())
         } else {
             content
                 .background(Circle().fill(.ultraThinMaterial))
@@ -102,6 +138,7 @@ private struct GlassMorphIDModifier: ViewModifier {
 struct ImportDropZone: View {
     var stagedMedia: ImportedMedia? = nil
     var thumbnail: UIImage? = nil
+    var thumbnails: [UIImage] = []
     var title: String = ""
     var detail: String = ""
     var isLoading: Bool = false
@@ -116,11 +153,19 @@ struct ImportDropZone: View {
     var onShare: () -> Void
     var onClear: () -> Void
 
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @State private var isExpanded = false
+    @State private var pillVisible: [Bool] = [false, false, false, false]
+    @State private var morphTask: Task<Void, Never>? = nil
+    @State private var activePreviewIndex = 0
     @Namespace private var glassNamespace
 
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     private var morphAnimation: Animation {
-        .spring(response: 0.44, dampingFraction: 0.86)
+        .spring(response: 0.46, dampingFraction: 0.84)
     }
 
     var body: some View {
@@ -132,18 +177,71 @@ struct ImportDropZone: View {
             }
         }
         .animation(.snappy, value: stagedMedia != nil)
+        .onChange(of: stagedMedia?.id) { _, _ in
+            activePreviewIndex = 0
+        }
         .onChange(of: stagedMedia != nil) { _, hasMedia in
             if hasMedia {
-                isExpanded = false
+                collapseImmediately()
             }
         }
         .onChange(of: isTargeted) { _, targeted in
             if targeted && isExpanded {
-                withAnimation(.snappy(duration: 0.22)) {
-                    isExpanded = false
+                collapseSequentially()
+            }
+        }
+    }
+
+    private func toggleExpanded() {
+        if isExpanded {
+            collapseSequentially()
+        } else {
+            expandSequentially()
+        }
+    }
+
+    private func expandSequentially() {
+        morphTask?.cancel()
+        withAnimation(morphAnimation) {
+            isExpanded = true
+        }
+        morphTask = Task { @MainActor in
+            for i in 0..<4 {
+                if i > 0 {
+                    try? await Task.sleep(for: .milliseconds(55))
+                }
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                    pillVisible[i] = true
                 }
             }
         }
+    }
+
+    private func collapseSequentially() {
+        morphTask?.cancel()
+        morphTask = Task { @MainActor in
+            for i in (0..<4).reversed() {
+                withAnimation(.easeOut(duration: 0.20)) {
+                    pillVisible[i] = false
+                }
+                if i > 0 {
+                    try? await Task.sleep(for: .milliseconds(45))
+                }
+                guard !Task.isCancelled else { return }
+            }
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            withAnimation(morphAnimation) {
+                isExpanded = false
+            }
+        }
+    }
+
+    private func collapseImmediately() {
+        morphTask?.cancel()
+        pillVisible = [false, false, false, false]
+        isExpanded = false
     }
 
     // MARK: - Empty State (Morphing Hero Import Card)
@@ -163,7 +261,7 @@ struct ImportDropZone: View {
 
                     Text(isTargeted ? "Release to stage" : "Tap to choose or drop")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .foregroundStyle(Color.white.opacity(isWarmOrganic ? 0.85 : 0.65))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
@@ -173,71 +271,94 @@ struct ImportDropZone: View {
             .animation(morphAnimation, value: isExpanded)
 
             // Right-Side Staggered Stream of 4 Import Pills
-            VStack(spacing: 8) {
-                importOptionPill(
-                    id: "opt-files",
-                    index: 0,
-                    title: "Browse Files",
-                    icon: "folder.fill",
-                    action: onFiles
-                )
-                importOptionPill(
-                    id: "opt-photos",
-                    index: 1,
-                    title: "Photo Library",
-                    icon: "photo.on.rectangle",
-                    action: onPhotos
-                )
-                importOptionPill(
-                    id: "opt-scan",
-                    index: 2,
-                    title: "Scan Document",
-                    icon: "doc.viewfinder",
-                    action: onScanDocument
-                )
-                importOptionPill(
-                    id: "opt-camera",
-                    index: 3,
-                    title: "Take Photo",
-                    icon: "camera.fill",
-                    action: onCamera
-                )
+            if isExpanded || pillVisible.contains(true) {
+                VStack(spacing: 8) {
+                    if pillVisible[0] {
+                        importOptionPill(
+                            id: "opt-files",
+                            index: 0,
+                            title: "Browse Files",
+                            icon: "folder.fill",
+                            action: onFiles
+                        )
+                        .transition(pillTransition)
+                    }
+                    if pillVisible[1] {
+                        importOptionPill(
+                            id: "opt-photos",
+                            index: 1,
+                            title: "Photo Library",
+                            icon: "photo.on.rectangle",
+                            action: onPhotos
+                        )
+                        .transition(pillTransition)
+                    }
+                    if pillVisible[2] {
+                        importOptionPill(
+                            id: "opt-scan",
+                            index: 2,
+                            title: "Scan Document",
+                            icon: "doc.viewfinder",
+                            action: onScanDocument
+                        )
+                        .transition(pillTransition)
+                    }
+                    if pillVisible[3] {
+                        importOptionPill(
+                            id: "opt-camera",
+                            index: 3,
+                            title: "Take Photo",
+                            icon: "camera.fill",
+                            action: onCamera
+                        )
+                        .transition(pillTransition)
+                    }
+                }
+                .frame(width: 158)
             }
-            .frame(width: 158)
-            .allowsHitTesting(isExpanded)
         }
         .padding(20)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 204)
-        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: isWarmOrganic ? WarmOrganicTokens.radiusHero : 26, style: .continuous))
         .onTapGesture {
             guard !isTargeted else { return }
-            withAnimation(morphAnimation) {
-                isExpanded.toggle()
-            }
+            toggleExpanded()
         }
-        .modifier(HeroGlassModifier(isInteractive: !isExpanded, isTargeted: isTargeted))
+        .modifier(HeroGlassModifier(isInteractive: !isExpanded, isTargeted: isTargeted, isWarmOrganic: isWarmOrganic))
         .modifier(HeroGlassContainerModifier())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(isExpanded ? "Import options" : "Import a file, tap to show options")
     }
 
+    private var pillTransition: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: .trailing)
+                .combined(with: .opacity)
+                .combined(with: .scale(scale: 0.88, anchor: .trailing)),
+            removal: .move(edge: .trailing)
+                .combined(with: .opacity)
+                .combined(with: .scale(scale: 0.88, anchor: .trailing))
+        )
+    }
+
     private var heroIconBadge: some View {
         ZStack {
             Circle()
-                .fill(Color.white.opacity(0.06))
+                .fill(isWarmOrganic ? WarmOrganicTokens.heroAccent : Color.white.opacity(0.06))
                 .frame(width: 52, height: 52)
 
             if isBusy {
                 ProgressView()
+                    .tint(.white)
             } else {
-                Image(systemName: isTargeted ? "arrow.down.doc.fill" : "doc.badge.plus")
+                Image(systemName: isTargeted ? "arrow.down.doc.fill" : (isWarmOrganic ? "plus" : "doc.badge.plus"))
                     .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(isTargeted ? AppColors.accent : Color.white)
+                    .foregroundStyle(isTargeted && !isWarmOrganic ? AppColors.accent : Color.white)
                     .symbolEffect(.bounce, value: isTargeted)
             }
         }
-        .modifier(GlassCircleModifier(isInteractive: false))
+        .modifier(GlassCircleModifier(isInteractive: false, isWarmOrganic: isWarmOrganic))
         .modifier(GlassMorphIDModifier(id: "hero-icon", namespace: glassNamespace))
     }
 
@@ -248,14 +369,8 @@ struct ImportDropZone: View {
         icon: String,
         action: @escaping () -> Void
     ) -> some View {
-        let streamAnimation = Animation
-            .spring(response: 0.42, dampingFraction: 0.82)
-            .delay(isExpanded ? Double(index) * 0.045 : Double(3 - index) * 0.025)
-
-        return Button {
-            withAnimation(morphAnimation) {
-                isExpanded = false
-            }
+        Button {
+            collapseImmediately()
             action()
         } label: {
             HStack(spacing: 7) {
@@ -272,60 +387,35 @@ struct ImportDropZone: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .modifier(GlassPillModifier())
+            .modifier(GlassPillModifier(isWarmOrganic: isWarmOrganic))
             .modifier(GlassMorphIDModifier(id: id, namespace: glassNamespace))
         }
         .buttonStyle(.plain)
-        .opacity(isExpanded ? 1 : 0)
-        .offset(x: isExpanded ? 0 : 28)
-        .scaleEffect(isExpanded ? 1 : 0.88, anchor: .trailing)
-        .animation(streamAnimation, value: isExpanded)
     }
 
     // MARK: - Staged State (Staged File Workspace Card)
 
     private func stagedWorkspaceCard(media: ImportedMedia) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Top Header Row: Status Tag & Glass Action Controls
+            // Top Header Row: Status Tag & Close Button
             HStack {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(AppColors.success)
-                        .frame(width: 6, height: 6)
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isWarmOrganic ? Color.white.opacity(0.92) : AppColors.accent)
                     Text("STAGED WORKSPACE")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.7))
-                        .tracking(1.2)
+                        .foregroundStyle(Color.white.opacity(isWarmOrganic ? 0.90 : 0.72))
+                        .tracking(1.1)
                 }
+                .padding(.horizontal, isWarmOrganic ? 10 : 0)
+                .padding(.vertical, isWarmOrganic ? 5 : 0)
+                .background(
+                    isWarmOrganic ? Color.black.opacity(0.10) : Color.clear,
+                    in: Capsule()
+                )
 
                 Spacer()
-
-                // Replace Menu (32pt height)
-                Menu {
-                    Button { onFiles() } label: {
-                        Label("Browse Files", systemImage: "folder")
-                    }
-                    Button { onPhotos() } label: {
-                        Label("Photo Library", systemImage: "photo.on.rectangle")
-                    }
-                    Button { onScanDocument() } label: {
-                        Label("Scan Document", systemImage: "doc.viewfinder")
-                    }
-                    Button { onCamera() } label: {
-                        Label("Take Photo", systemImage: "camera")
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Replace")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .modifier(GlassPillModifier())
-                }
 
                 // Clear Button (32pt x 32pt, high-contrast xmark)
                 Button {
@@ -335,115 +425,163 @@ struct ImportDropZone: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .frame(width: 32, height: 32)
-                        .modifier(GlassCircleModifier())
+                        .modifier(GlassCircleModifier(isWarmOrganic: isWarmOrganic))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear staged file")
             }
 
-            // File Info Row
-            HStack(spacing: 14) {
-                thumbnailView(media: media)
+            // 2-Column Workspace: Wide Thumbnail + Info + Full-Width Replace (Left) | Vertical Action Stack (Right)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    thumbnailView(media: media)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title.isEmpty ? media.items.first?.name ?? "Imported File" : title)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-
-                    HStack(spacing: 6) {
-                        Text(formatPill(for: media))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(AppColors.accent)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(AppColors.accentSoft, in: Capsule())
-
-                        Text(detail.isEmpty ? "Ready" : detail)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.7))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title.isEmpty ? media.items.first?.name ?? "Imported File" : title)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Color.white)
                             .lineLimit(1)
+
+                        HStack(spacing: 6) {
+                            Text(formatPill(for: media))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(isWarmOrganic ? Color.white : AppColors.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(
+                                    isWarmOrganic ? Color.black.opacity(0.14) : AppColors.accentSoft,
+                                    in: Capsule()
+                                )
+
+                            Text(detail.isEmpty ? "Ready" : detail)
+                                .font(.system(size: 12, weight: isWarmOrganic ? .medium : .regular))
+                                .foregroundStyle(Color.white.opacity(isWarmOrganic ? 0.88 : 0.7))
+                                .lineLimit(1)
+                        }
+                    }
+
+                    // Full-width Replace Menu below info (matches 36pt pill height on right)
+                    Menu {
+                        Button { onFiles() } label: {
+                            Label("Browse Files", systemImage: "folder")
+                        }
+                        Button { onPhotos() } label: {
+                            Label("Photo Library", systemImage: "photo.on.rectangle")
+                        }
+                        Button { onScanDocument() } label: {
+                            Label("Scan Document", systemImage: "doc.viewfinder")
+                        }
+                        Button { onCamera() } label: {
+                            Label("Take Photo", systemImage: "camera")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("Replace")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .modifier(GlassPillModifier(isWarmOrganic: isWarmOrganic))
                     }
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                // Right Column: Vertical Action Pills Stack
+                actionPillsStack(media: media)
+                    .frame(width: 158)
             }
-
-            Divider()
-                .overlay(Color.white.opacity(0.12))
-
-            // Action Pills Row
-            actionPillsRow(media: media)
         }
         .padding(18)
         .frame(maxWidth: .infinity)
-        .modifier(HeroGlassModifier(isInteractive: false, isTargeted: isTargeted))
+        .modifier(HeroGlassModifier(isInteractive: false, isTargeted: isTargeted, isWarmOrganic: isWarmOrganic))
+        .modifier(HeroGlassContainerModifier())
     }
 
     private func thumbnailView(media: ImportedMedia) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            if let thumbnail {
-                Image(uiImage: thumbnail)
+            if thumbnails.count > 1 {
+                TabView(selection: $activePreviewIndex) {
+                    ForEach(Array(thumbnails.enumerated()), id: \.offset) { index, img in
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 86)
+                            .clipped()
+                            .tag(index)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(maxWidth: .infinity)
+                .frame(height: 86)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if let displayImage = thumbnails.first ?? thumbnail {
+                Image(uiImage: displayImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 86)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(AppColors.accentSoft)
-                        .frame(width: 56, height: 56)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(isWarmOrganic ? Color.black.opacity(0.12) : AppColors.accentSoft)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 86)
                     if isLoading {
                         ProgressView()
+                            .tint(.white)
                     } else {
                         Image(systemName: media.kind == .pdf ? "doc.fill" : "photo.fill")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(AppColors.accent)
+                            .font(.system(size: 28, weight: .medium))
+                            .foregroundStyle(isWarmOrganic ? Color.white : AppColors.accent)
                     }
                 }
             }
 
             if media.items.count > 1 {
-                Text("\(media.items.count)")
+                let current = min(activePreviewIndex + 1, media.items.count)
+                Text("\(current)/\(media.items.count)")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(AppColors.accent, in: Capsule())
-                    .offset(x: 4, y: 4)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.45), in: Capsule())
+                    .padding(6)
+                    .allowsHitTesting(false)
             }
         }
     }
 
-    // MARK: - Smart Action Pills
+    // MARK: - Smart Action Pills (Vertical Stack)
 
-    private func actionPillsRow(media: ImportedMedia) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                switch media.kind {
-                case .pdf:
-                    if let compressTool = Tool.all.first(where: { $0.id == .compressPDF }) {
-                        actionButton(tool: compressTool, title: "Compress PDF", icon: "doc.badge.arrow.up.fill")
-                    }
-                    if let ocrTool = Tool.all.first(where: { $0.id == .ocr }) {
-                        actionButton(tool: ocrTool, title: "Extract Text", icon: "text.viewfinder")
-                    }
-                    shareButton
-
-                case .image:
-                    if let compressTool = Tool.all.first(where: { $0.id == .compressImage }) {
-                        actionButton(tool: compressTool, title: "Compress Image", icon: "photo.badge.arrow.down.fill")
-                    }
-                    if let resizeTool = Tool.all.first(where: { $0.id == .resizeImage }) {
-                        actionButton(tool: resizeTool, title: "Resize Image", icon: "arrow.up.left.and.arrow.down.right")
-                    }
-                    if let ocrTool = Tool.all.first(where: { $0.id == .ocr }) {
-                        actionButton(tool: ocrTool, title: "Extract Text", icon: "text.viewfinder")
-                    }
-                    shareButton
+    private func actionPillsStack(media: ImportedMedia) -> some View {
+        VStack(spacing: 8) {
+            switch media.kind {
+            case .pdf:
+                if let compressTool = Tool.all.first(where: { $0.id == .compressPDF }) {
+                    actionButton(tool: compressTool, title: "Compress PDF", icon: "doc.badge.arrow.up.fill")
                 }
+                if let ocrTool = Tool.all.first(where: { $0.id == .ocr }) {
+                    actionButton(tool: ocrTool, title: "Extract Text", icon: "text.viewfinder")
+                }
+                shareButton
+
+            case .image:
+                if let compressTool = Tool.all.first(where: { $0.id == .compressImage }) {
+                    actionButton(tool: compressTool, title: "Compress Image", icon: "photo.badge.arrow.down.fill")
+                }
+                if let resizeTool = Tool.all.first(where: { $0.id == .resizeImage }) {
+                    actionButton(tool: resizeTool, title: "Resize Image", icon: "arrow.up.left.and.arrow.down.right")
+                }
+                if let ocrTool = Tool.all.first(where: { $0.id == .ocr }) {
+                    actionButton(tool: ocrTool, title: "Extract Text", icon: "text.viewfinder")
+                }
+                shareButton
             }
-            .padding(.trailing, 16)
-            .padding(.vertical, 2)
         }
     }
 
@@ -451,19 +589,21 @@ struct ImportDropZone: View {
         Button {
             onAction(tool)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
+                    .foregroundStyle(isWarmOrganic ? Color.white : AppColors.accent)
+                    .frame(width: 16)
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .fixedSize(horizontal: true, vertical: false)
-            .modifier(GlassPillModifier())
+            .modifier(GlassPillModifier(isWarmOrganic: isWarmOrganic))
         }
         .buttonStyle(.plain)
     }
@@ -472,19 +612,21 @@ struct ImportDropZone: View {
         Button {
             onShare()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
+                    .foregroundStyle(isWarmOrganic ? Color.white : AppColors.accent)
+                    .frame(width: 16)
                 Text("Share")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .fixedSize(horizontal: true, vertical: false)
-            .modifier(GlassPillModifier())
+            .modifier(GlassPillModifier(isWarmOrganic: isWarmOrganic))
         }
         .buttonStyle(.plain)
     }

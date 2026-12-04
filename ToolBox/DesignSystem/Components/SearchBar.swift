@@ -1,8 +1,17 @@
 import SwiftUI
 
 private struct SearchGlassModifier: ViewModifier {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
+
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if isWarmOrganic {
+            content
+                .background(WarmOrganicTokens.bgSubtle, in: Capsule())
+        } else if #available(iOS 26.0, *) {
             content
                 .glassEffect(.regular.interactive(), in: .capsule)
         } else {
@@ -17,19 +26,25 @@ private struct SearchGlassModifier: ViewModifier {
 }
 
 struct SearchBar: View {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @Binding var text: String
     var placeholder: String = "Search tools..."
     @FocusState private var isFocused: Bool
+
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isWarmOrganic ? WarmOrganicTokens.textSecondary : Color.secondary)
 
                 TextField(placeholder, text: $text)
                     .focused($isFocused)
+                    .foregroundStyle(isWarmOrganic ? WarmOrganicTokens.textPrimary : Color.primary)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     .submitLabel(.search)
@@ -42,7 +57,7 @@ struct SearchBar: View {
                         withAnimation(.snappy) { text = "" }
                     }
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isWarmOrganic ? WarmOrganicTokens.textSecondary : Color.secondary)
                 }
             }
             .padding(.horizontal, 16)
@@ -57,7 +72,7 @@ struct SearchBar: View {
                     }
                 }
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(isWarmOrganic ? WarmOrganicTokens.textPrimary : Color.primary)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }

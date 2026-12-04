@@ -22,12 +22,9 @@ struct PDFCompressorFlowView: View {
                 }
             }
             .onAppear {
-                if viewModel.stage == .pickFile && viewModel.sourceURL == nil {
-                    if let item = imported?.items.first {
-                        viewModel.preload(item.url)
-                    } else {
-                        viewModel.isFileImporterPresented = true
-                    }
+                if viewModel.stage == .pickFile && viewModel.sourceURL == nil,
+                   let item = imported?.items.first {
+                    viewModel.preload(item.url)
                 }
             }
     }

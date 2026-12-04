@@ -11,6 +11,11 @@ struct FilesView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var viewModel = FilesViewModel()
     @AppStorage("filesSort") private var sortRaw = FileSort.newest.rawValue
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
+
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
 
     private var sort: FileSort { FileSort(rawValue: sortRaw) ?? .newest }
 
@@ -49,7 +54,6 @@ struct FilesView: View {
                     }
                 }
             }
-            .searchable(text: $viewModel.searchText, prompt: "Search files")
             .quickLookPreview($viewModel.previewURL)
             .confirmationDialog(
                 "Delete this file?",
@@ -96,6 +100,7 @@ struct FilesView: View {
                 Text(viewModel.alertMessage ?? "")
             }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 
     // MARK: - Content
@@ -113,9 +118,11 @@ struct FilesView: View {
             )
         } else {
             List {
-                // Top Storage Footprint + Type Filter Strip
+                // Top SearchBar + Storage Footprint + Type Filter Strip
                 Section {
                     VStack(alignment: .leading, spacing: AppSpacing.md) {
+                        SearchBar(text: $viewModel.searchText, placeholder: "Search files")
+
                         Text(viewModel.totalSizeDescription(of: visible))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(AppColors.secondary)
@@ -138,7 +145,7 @@ struct FilesView: View {
                         }
                         .scrollIndicators(.hidden)
                     }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
@@ -161,7 +168,7 @@ struct FilesView: View {
                         Section {
                             ForEach(section.files) { file in
                                 row(for: file)
-                                    .listRowBackground(AppColors.card)
+                                    .listRowBackground(isWarmOrganic ? WarmOrganicTokens.bgSubtle : AppColors.card)
                             }
                         } header: {
                             if let title = section.title {
@@ -176,6 +183,8 @@ struct FilesView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .background(isWarmOrganic ? WarmOrganicTokens.bgCanvas : Color.clear)
+            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 if viewModel.isSelecting && !viewModel.selectedFileIDs.isEmpty {
                     Color.clear.frame(height: 68)

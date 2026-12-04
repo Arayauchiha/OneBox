@@ -32,13 +32,6 @@ struct ScannerFlowView: View {
                 )
                 .ignoresSafeArea()
             }
-            .onAppear {
-                // Launch the camera immediately on first entry, since
-                // there's nothing useful to review yet.
-                if viewModel.pages.isEmpty && viewModel.stage == .review && cameraAccess == .available {
-                    viewModel.isCameraPresented = true
-                }
-            }
     }
 
     @ViewBuilder

@@ -7,7 +7,8 @@ import StoreKit
 struct SettingsView: View {
     var showsCloseButton: Bool = false
 
-    @AppStorage(PreferenceKey.appearance) private var appearance: AppAppearance = .system
+    @AppStorage(PreferenceKey.accentTheme) private var accentRaw = AppAccentTheme.oceanBlue.rawValue
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @AppStorage(PreferenceKey.imageQuality) private var imageQuality = AppPreferences.fallbackImageQuality
     @AppStorage(PreferenceKey.pdfCompression) private var pdfCompression: CompressionQuality = .balanced
 
@@ -22,12 +23,17 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                appearanceSection
-                processingSection
-                privacySection
-                storageSection
-                aboutSection
+            ZStack {
+                AmbientCanvasBackground()
+
+                Form {
+                    appearanceSection
+                    processingSection
+                    privacySection
+                    storageSection
+                    aboutSection
+                }
+                .scrollContentBackground(.hidden)
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -64,16 +70,141 @@ struct SettingsView: View {
                 Text(viewModel.message ?? "")
             }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 
     // MARK: - Sections
 
     private var appearanceSection: some View {
-        Section("Appearance") {
-            Picker("Theme", selection: $appearance) {
-                ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+        let activeTheme = AppGradientTheme(rawValue: gradientRaw) ?? .warmOrganic
+
+        return Section("App Theme") {
+            HStack(spacing: 12) {
+                ForEach(AppGradientTheme.allCases) { option in
+                    let isSelected = activeTheme == option
+                    Button {
+                        withAnimation(.snappy) {
+                            gradientRaw = option.rawValue
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ZStack(alignment: .topTrailing) {
+                                ZStack(alignment: .top) {
+                                    if option == .warmOrganic {
+                                        WarmOrganicTokens.bgCanvas
+                                        VStack(spacing: 5) {
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(WarmOrganicTokens.heroBg)
+                                                .frame(height: 28)
+                                            HStack(spacing: 5) {
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(WarmOrganicTokens.sage.bg)
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(WarmOrganicTokens.butter.bg)
+                                            }
+                                            .frame(height: 20)
+                                        }
+                                        .padding(8)
+                                    } else {
+                                        Color.black
+                                        VStack(spacing: 5) {
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(Color.white.opacity(0.12))
+                                                .frame(height: 28)
+                                            HStack(spacing: 5) {
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(Color.white.opacity(0.08))
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(Color.white.opacity(0.08))
+                                            }
+                                            .frame(height: 20)
+                                        }
+                                        .padding(8)
+                                    }
+                                }
+                                .frame(height: 70)
+                                .clipShape(.rect(cornerRadius: 14))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(
+                                            isSelected ? AppColors.accent : Color.primary.opacity(0.14),
+                                            lineWidth: isSelected ? 2 : 1
+                                        )
+                                }
+
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(.white, AppColors.accent)
+                                        .padding(6)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(option.subtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .pickerStyle(.segmented)
+            .padding(.vertical, 6)
+
+            if activeTheme == .pureOLED {
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text("OLED Accent Color")
+                        .font(.subheadline.weight(.medium))
+
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 12) {
+                            ForEach(AppAccentTheme.allCases) { option in
+                                let isSelected = accentRaw == option.rawValue
+                                Button {
+                                    withAnimation(.snappy) {
+                                        accentRaw = option.rawValue
+                                    }
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(option.color)
+                                                .frame(width: 34, height: 34)
+
+                                            if isSelected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13, weight: .bold))
+                                                    .foregroundStyle(.black.opacity(0.8))
+                                            }
+                                        }
+                                        .overlay {
+                                            if isSelected {
+                                                Circle()
+                                                    .strokeBorder(.white, lineWidth: 2)
+                                                    .frame(width: 40, height: 40)
+                                            }
+                                        }
+                                        .frame(width: 42, height: 42)
+
+                                        Text(option.title)
+                                            .font(.caption2)
+                                            .foregroundStyle(isSelected ? .primary : .secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                .padding(.vertical, 4)
+            }
         }
     }
 

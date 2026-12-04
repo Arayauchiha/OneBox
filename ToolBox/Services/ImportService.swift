@@ -124,9 +124,20 @@ enum ImportService {
     }
 
     /// Deletes the temp copies (used when the user backs out).
+    /// Only removes the parent folder when it's a per-item `imports/<uuid>/` folder;
+    /// shared folders like `tmp/picked/` keep other staged files intact.
     static func discard(_ media: ImportedMedia) {
         for item in media.items {
-            try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent())
+            discardItem(item)
+        }
+    }
+
+    static func discardItem(_ item: ImportedItem) {
+        let parent = item.url.deletingLastPathComponent()
+        if parent.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL {
+            try? FileManager.default.removeItem(at: parent)
+        } else {
+            try? FileManager.default.removeItem(at: item.url)
         }
     }
 
@@ -206,6 +217,25 @@ enum ImportService {
                 return ImageProcessingService.thumbnail(url: first.url, maxPixelSize: 240)
             case .pdf:
                 return PDFDocument(url: first.url)?.page(at: 0)?.thumbnail(of: CGSize(width: 120, height: 160), for: .cropBox)
+            }
+        }.value
+    }
+
+    static func previewImages(for media: ImportedMedia) async -> [UIImage] {
+        guard let first = media.items.first else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            switch media.kind {
+            case .pdf:
+                if let thumb = PDFDocument(url: first.url)?
+                    .page(at: 0)?
+                    .thumbnail(of: CGSize(width: 240, height: 240), for: .cropBox) {
+                    return [thumb]
+                }
+                return []
+            case .image:
+                return media.items.compactMap { item in
+                    ImageProcessingService.thumbnail(url: item.url, maxPixelSize: 320)
+                }
             }
         }.value
     }

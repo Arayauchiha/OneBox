@@ -1,10 +1,22 @@
 import SwiftUI
+import SwiftData
 
 struct ContentView: View {
     @State private var appState = AppState()
     @State private var isQuickMenuOpen = false
-    @AppStorage(PreferenceKey.appearance) private var appearance: AppAppearance = .system
+    @AppStorage(PreferenceKey.accentTheme) private var accentRaw = AppAccentTheme.oceanBlue.rawValue
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @AppStorage(OnboardingState.completedKey) private var hasCompletedOnboarding = false
+
+    private var isWarmOrganic: Bool {
+        (AppGradientTheme(rawValue: gradientRaw) ?? .warmOrganic) == .warmOrganic
+    }
+
+    private var accentColor: Color {
+        isWarmOrganic
+            ? WarmOrganicTokens.heroAccent
+            : (AppAccentTheme(rawValue: accentRaw) ?? .oceanBlue).color
+    }
 
     private var tabSelection: Binding<AppState.Tab> {
         Binding(
@@ -43,19 +55,18 @@ struct ContentView: View {
             )
             .zIndex(10)
         }
-        .tint(AppColors.accent)
-        .preferredColorScheme(appearance.colorScheme)
+        .tint(accentColor)
+        .preferredColorScheme(isWarmOrganic ? .light : .dark)
         .fullScreenCover(isPresented: Binding(
             get: { !hasCompletedOnboarding },
             set: { if !$0 { hasCompletedOnboarding = true } })
         ) {
             OnboardingView { hasCompletedOnboarding = true }
-                .preferredColorScheme(appearance.colorScheme)
+                .preferredColorScheme(isWarmOrganic ? .light : .dark)
         }
         .sheet(item: $appState.presentedTool, onDismiss: { appState.importedMedia = nil }) { tool in
             ToolDestination(tool: tool, media: appState.importedMedia)
-                // Sheets are presented separately, so give them the theme too.
-                .preferredColorScheme(appearance.colorScheme)
+                .preferredColorScheme(isWarmOrganic ? .light : .dark)
         }
     }
 
@@ -67,26 +78,38 @@ struct ContentView: View {
                          onImport: { appState.present($0, with: $1) },
                          onSeeAllTools: { appState.selectedTab = .tools },
                          onSeeAllFiles: { appState.selectedTab = .files })
+                    .toolbarColorScheme(isWarmOrganic ? .light : nil, for: .tabBar)
             }
 
             Tab("Tools", systemImage: "wrench.and.screwdriver", value: AppState.Tab.tools) {
                 ToolsView()
+                    .toolbarColorScheme(isWarmOrganic ? .light : nil, for: .tabBar)
             }
 
             Tab("Files", systemImage: "folder", value: AppState.Tab.files) {
                 FilesView()
+                    .toolbarColorScheme(isWarmOrganic ? .light : nil, for: .tabBar)
             }
 
             if #available(iOS 27.0, *) {
-                Tab("Quick", systemImage: "wrench.and.screwdriver", value: AppState.Tab.quickActions, role: .prominent) {
+                Tab(value: AppState.Tab.quickActions, role: .prominent) {
                     Color.clear
+                } label: {
+                    Label("Quick", systemImage: "bolt.fill")
+                        .foregroundStyle(accentColor)
+                        .tint(accentColor)
                 }
             } else {
-                Tab("Quick", systemImage: "wrench.and.screwdriver", value: AppState.Tab.quickActions) {
+                Tab(value: AppState.Tab.quickActions) {
                     Color.clear
+                } label: {
+                    Label("Quick", systemImage: "bolt.fill")
+                        .foregroundStyle(accentColor)
+                        .tint(accentColor)
                 }
             }
         }
+        .tint(accentColor)
 
         if #available(iOS 26.0, *) {
             baseTabs.tabBarMinimizeBehavior(.onScrollDown)
@@ -148,7 +171,9 @@ private struct QuickActionFloatingRow: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            action()
+        } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(tool.title)
@@ -209,14 +234,18 @@ private struct ToolDestination: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch tool.id {
-                case .scanDocument: ScannerFlowView()
-                case .compressPDF: PDFCompressorFlowView(imported: media)
-                case .compressImage: ImageCompressorFlowView(imported: media)
-                case .resizeImage: ImageResizerFlowView(imported: media)
-                case .qrBarcodeScanner: QRScannerFlowView(imported: media)
-                case .ocr: OCRFlowView(imported: media)
+            ZStack {
+                AmbientCanvasBackground()
+
+                Group {
+                    switch tool.id {
+                    case .scanDocument: ScannerFlowView()
+                    case .compressPDF: PDFCompressorFlowView(imported: media)
+                    case .compressImage: ImageCompressorFlowView(imported: media)
+                    case .resizeImage: ImageResizerFlowView(imported: media)
+                    case .qrBarcodeScanner: QRScannerFlowView(imported: media)
+                    case .ocr: OCRFlowView(imported: media)
+                    }
                 }
             }
             .navigationTitle(tool.title)
@@ -227,5 +256,14 @@ private struct ToolDestination: View {
                 }
             }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 }
+
+#Preview {
+    ContentView()
+        .modelContainer(for: [RecentItem.self, ProcessedFile.self], inMemory: true)
+}
+
+
+

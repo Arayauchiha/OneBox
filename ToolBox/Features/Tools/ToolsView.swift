@@ -35,6 +35,15 @@ enum ToolDirectoryCategory: String, CaseIterable, Identifiable {
         }
     }
 
+    var palette: WarmOrganicTokens.BotanicalPalette {
+        switch self {
+        case .imageTools: return WarmOrganicTokens.lavender
+        case .pdfTools: return WarmOrganicTokens.butter
+        case .scanAndOCR: return WarmOrganicTokens.sage
+        case .favorites: return WarmOrganicTokens.dustySky
+        }
+    }
+
     func tools(favoriteIDs: Set<String>) -> [Tool] {
         switch self {
         case .imageTools:
@@ -111,6 +120,7 @@ struct ToolsView: View {
                 }
             }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 
     // MARK: - Staged Handoff Pill
@@ -464,76 +474,121 @@ private struct ToolCategoryDetailView: View {
 // MARK: - Card Components
 
 private struct CategoryGridCard: View {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     let category: ToolDirectoryCategory
 
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     var body: some View {
+        let palette = category.palette
+
         VStack(spacing: 12) {
-            Image(category.assetImage)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 58, height: 58)
-                .blendMode(.screen)
+            if isWarmOrganic {
+                Image(systemName: category.icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(palette.iconBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusIcon, style: .continuous))
+            } else {
+                Image(category.assetImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 58, height: 58)
+                    .blendMode(.screen)
+            }
 
             Text(category.rawValue)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(AppColors.primary)
+                .font(.system(size: 15, weight: isWarmOrganic ? .bold : .semibold))
+                .foregroundStyle(isWarmOrganic ? palette.text : AppColors.primary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, minHeight: 132)
-        .modifier(ToolsCardGlassModifier())
+        .modifier(CategoryOrToolCardSurface(isWarmOrganic: isWarmOrganic, paletteBg: palette.bg))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
 }
 
 private struct ToolGridCard: View {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     let tool: Tool
 
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     var body: some View {
+        let palette = WarmOrganicTokens.palette(for: tool.id)
+
         VStack(spacing: 12) {
-            Image(tool.assetImage)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 56, height: 56)
-                .blendMode(.screen)
+            if isWarmOrganic {
+                Image(systemName: tool.icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(palette.iconBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusIcon, style: .continuous))
+            } else {
+                Image(tool.assetImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 56, height: 56)
+                    .blendMode(.screen)
+            }
 
             Text(tool.title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(AppColors.primary)
+                .font(.system(size: 14, weight: isWarmOrganic ? .bold : .semibold))
+                .foregroundStyle(isWarmOrganic ? palette.text : AppColors.primary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, minHeight: 130)
-        .modifier(ToolsCardGlassModifier())
+        .modifier(CategoryOrToolCardSurface(isWarmOrganic: isWarmOrganic, paletteBg: palette.bg))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
 }
 
 private struct ToolRowCard: View {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     let tool: Tool
     var badgeTitle: String? = nil
 
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     var body: some View {
+        let palette = WarmOrganicTokens.palette(for: tool.id)
+
         HStack(spacing: AppSpacing.md) {
-            Image(tool.assetImage)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 42, height: 42)
-                .blendMode(.screen)
+            if isWarmOrganic {
+                Image(systemName: tool.icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(palette.iconBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusIcon, style: .continuous))
+            } else {
+                Image(tool.assetImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 42, height: 42)
+                    .blendMode(.screen)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(tool.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(AppColors.primary)
+                    .font(.system(size: 15, weight: isWarmOrganic ? .bold : .semibold))
+                    .foregroundStyle(isWarmOrganic ? palette.text : AppColors.primary)
                     .lineLimit(1)
 
                 Text(tool.subtitle)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(AppColors.secondary)
+                    .font(.system(size: 12, weight: isWarmOrganic ? .medium : .regular))
+                    .foregroundStyle(isWarmOrganic ? palette.text.opacity(0.75) : AppColors.secondary)
                     .lineLimit(1)
             }
 
@@ -542,64 +597,55 @@ private struct ToolRowCard: View {
             if let badgeTitle {
                 Text(badgeTitle)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
+                    .foregroundStyle(isWarmOrganic ? .white : AppColors.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(AppColors.accentSoft, in: Capsule())
+                    .background(isWarmOrganic ? palette.iconBg : AppColors.accentSoft, in: Capsule())
             }
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(AppColors.tertiary)
+                .foregroundStyle(isWarmOrganic ? palette.text.opacity(0.5) : AppColors.tertiary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 64)
-        .modifier(ToolsCardGlassModifier())
+        .modifier(CategoryOrToolCardSurface(isWarmOrganic: isWarmOrganic, paletteBg: palette.bg))
         .contentShape(Rectangle())
     }
 }
 
-/// Lightweight 120Hz translucent dark glass card surface that lets the ambient
-/// background glow shine through without per-card interactive backdrop passes.
-private struct ToolsCardGlassModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(Color.white.opacity(0.04))
-                    }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.20), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            }
-    }
-}
+private struct CategoryOrToolCardSurface: ViewModifier {
+    let isWarmOrganic: Bool
+    let paletteBg: Color
 
-private struct ScalePressButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+    func body(content: Content) -> some View {
+        if isWarmOrganic {
+            content
+                .background(paletteBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusCard, style: .continuous))
+        } else {
+            content
+                .modifier(TranslucentGlassCardModifier(cornerRadius: 20))
+        }
     }
 }
 
 private struct StagedPillGlassModifier: ViewModifier {
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     let isActive: Bool
 
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if isWarmOrganic {
+            content
+                .background(
+                    isActive ? WarmOrganicTokens.sage.bg : WarmOrganicTokens.bgSubtle,
+                    in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusCard, style: .continuous)
+                )
+        } else if #available(iOS 26.0, *) {
             content
                 .glassEffect(
                     isActive ? .regular.tint(AppColors.accent.opacity(0.25)).interactive() : .regular.interactive(),
