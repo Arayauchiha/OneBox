@@ -3,8 +3,64 @@ import SwiftUI
 /// Keys for everything stored in UserDefaults (via @AppStorage).
 enum PreferenceKey {
     static let appearance = "appearance"
+    static let accentTheme = "accentTheme"
+    static let gradientTheme = "gradientTheme"
     static let imageQuality = "defaultImageQuality"
     static let pdfCompression = "defaultPDFCompression"
+}
+
+enum AppAccentTheme: String, CaseIterable, Identifiable {
+    case oceanBlue = "oceanBlue"
+    case tealMint = "tealMint"
+    case voltLime = "voltLime"
+    case coralRed = "coralRed"
+    case amberGold = "amberGold"
+    case violet = "violet"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .oceanBlue: return "Blue"
+        case .tealMint: return "Teal"
+        case .voltLime: return "Volt"
+        case .coralRed: return "Coral"
+        case .amberGold: return "Amber"
+        case .violet: return "Violet"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .oceanBlue: return Color(red: 0.24, green: 0.54, blue: 1.0)
+        case .tealMint: return Color(red: 0.0, green: 0.82, blue: 0.78)
+        case .voltLime: return Color(red: 0.72, green: 0.96, blue: 0.16)
+        case .coralRed: return Color(red: 1.0, green: 0.30, blue: 0.28)
+        case .amberGold: return Color(red: 1.0, green: 0.64, blue: 0.12)
+        case .violet: return Color(red: 0.58, green: 0.38, blue: 1.0)
+        }
+    }
+}
+
+enum AppGradientTheme: String, CaseIterable, Identifiable {
+    case warmOrganic = "warmOrganic"
+    case pureOLED = "pureOLED"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .warmOrganic: return "Warm Craft"
+        case .pureOLED: return "OLED Black"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .warmOrganic: return "Warm oat & terracotta"
+        case .pureOLED: return "Pure black & Liquid Glass"
+        }
+    }
 }
 
 enum AppAppearance: String, CaseIterable, Identifiable {

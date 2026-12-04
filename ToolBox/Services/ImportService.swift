@@ -35,11 +35,20 @@ struct ImportAction: Identifiable {
 }
 
 /// Transferable used by drag & drop: copies whatever is dropped into
-/// our own temp folder.
+/// our own temp folder, with explicit image data fallback for Apple Photos.
 struct DroppedFile: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .pdf) { received in
+            DroppedFile(url: try ImportService.copyIn(received.file))
+        }
+        FileRepresentation(importedContentType: .image) { received in
+            DroppedFile(url: try ImportService.copyIn(received.file))
+        }
+        DataRepresentation(importedContentType: .image) { data in
+            DroppedFile(url: try ImportService.writeImageData(data))
+        }
         FileRepresentation(importedContentType: .item) { received in
             DroppedFile(url: try ImportService.copyIn(received.file))
         }
@@ -61,6 +70,17 @@ enum ImportService {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(source.lastPathComponent)
         try FileManager.default.copyItem(at: source, to: destination)
+        return destination
+    }
+
+    /// Writes dropped raw image bytes (e.g. from Apple Photos drag-and-drop) into `imports/<uuid>/Photo.<ext>`.
+    static func writeImageData(_ data: Data) throws -> URL {
+        let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let ext = isPNG ? "png" : "jpg"
+        let destination = folder.appendingPathComponent("Photo.\(ext)")
+        try data.write(to: destination, options: .atomic)
         return destination
     }
 
@@ -104,9 +124,20 @@ enum ImportService {
     }
 
     /// Deletes the temp copies (used when the user backs out).
+    /// Only removes the parent folder when it's a per-item `imports/<uuid>/` folder;
+    /// shared folders like `tmp/picked/` keep other staged files intact.
     static func discard(_ media: ImportedMedia) {
         for item in media.items {
-            try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent())
+            discardItem(item)
+        }
+    }
+
+    static func discardItem(_ item: ImportedItem) {
+        let parent = item.url.deletingLastPathComponent()
+        if parent.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL {
+            try? FileManager.default.removeItem(at: parent)
+        } else {
+            try? FileManager.default.removeItem(at: item.url)
         }
     }
 
@@ -146,29 +177,66 @@ enum ImportService {
 
     // MARK: - Summary
 
-    static func summary(for media: ImportedMedia) -> (title: String, detail: String) {
+    static func initialSummary(for media: ImportedMedia) -> (title: String, detail: String) {
         let bytes = media.items.reduce(0) {
             $0 + ((try? $1.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         let size = bytes.formattedBytes
         switch media.kind {
         case .pdf:
-            let pages = PDFDocument(url: media.items[0].url)?.pageCount ?? 0
-            let pageText = pages > 0 ? "\(pages) page\(pages == 1 ? "" : "s") · " : ""
-            return (media.items[0].name, pageText + size)
+            return (media.items[0].name, size)
         case .image:
             if media.items.count == 1 { return (media.items[0].name, size) }
             return ("\(media.items.count) photos", size)
         }
     }
 
-    static func previewImage(for media: ImportedMedia) -> UIImage? {
+    static func summary(for media: ImportedMedia) async -> (title: String, detail: String) {
+        await Task.detached(priority: .userInitiated) {
+            let bytes = media.items.reduce(0) {
+                $0 + ((try? $1.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+            let size = bytes.formattedBytes
+            switch media.kind {
+            case .pdf:
+                let pages = PDFDocument(url: media.items[0].url)?.pageCount ?? 0
+                let pageText = pages > 0 ? "\(pages) page\(pages == 1 ? "" : "s") · " : ""
+                return (media.items[0].name, pageText + size)
+            case .image:
+                if media.items.count == 1 { return (media.items[0].name, size) }
+                return ("\(media.items.count) photos", size)
+            }
+        }.value
+    }
+
+    static func previewImage(for media: ImportedMedia) async -> UIImage? {
         guard let first = media.items.first else { return nil }
-        switch media.kind {
-        case .image:
-            return ImageProcessingService.thumbnail(url: first.url, maxPixelSize: 240)
-        case .pdf:
-            return PDFDocument(url: first.url)?.page(at: 0)?.thumbnail(of: CGSize(width: 120, height: 160), for: .cropBox)
-        }
+        return await Task.detached(priority: .userInitiated) {
+            switch media.kind {
+            case .image:
+                return ImageProcessingService.thumbnail(url: first.url, maxPixelSize: 240)
+            case .pdf:
+                return PDFDocument(url: first.url)?.page(at: 0)?.thumbnail(of: CGSize(width: 120, height: 160), for: .cropBox)
+            }
+        }.value
+    }
+
+    static func previewImages(for media: ImportedMedia) async -> [UIImage] {
+        guard let first = media.items.first else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            switch media.kind {
+            case .pdf:
+                if let thumb = PDFDocument(url: first.url)?
+                    .page(at: 0)?
+                    .thumbnail(of: CGSize(width: 240, height: 240), for: .cropBox) {
+                    return [thumb]
+                }
+                return []
+            case .image:
+                return media.items.compactMap { item in
+                    ImageProcessingService.thumbnail(url: item.url, maxPixelSize: 320)
+                }
+            }
+        }.value
     }
 }

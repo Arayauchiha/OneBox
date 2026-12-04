@@ -2,134 +2,261 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 import UniformTypeIdentifiers
+import QuickLook
 
 struct HomeView: View {
+    @Environment(AppState.self) private var appState
+    @AppStorage(PreferenceKey.gradientTheme) private var gradientRaw = AppGradientTheme.warmOrganic.rawValue
     @State private var viewModel = HomeViewModel()
-    @Query(sort: \RecentItem.timestamp, order: .reverse)
-    private var recentItems: [RecentItem]
-    @Environment(\.modelContext) private var modelContext
 
-    /// Set by the environment / coordinator; kept simple here as a
-    /// closure so Stage 1 doesn't need full navigation wired yet.
+    private var isWarmOrganic: Bool {
+        gradientRaw == AppGradientTheme.warmOrganic.rawValue
+    }
+    @Query(sort: \ProcessedFile.createdAt, order: .reverse)
+    private var recentFiles: [ProcessedFile]
+    @Environment(\.modelContext) private var modelContext
+    @State private var previewURL: URL?
+
+    private var visibleRecentFiles: [ProcessedFile] {
+        recentFiles.filter { FileService.exists($0) }
+    }
+
+    /// Set by the environment / coordinator
     var onSelectTool: (Tool) -> Void = { _ in }
     /// Called when the user picks an operation for an imported file.
     var onImport: (Tool, ImportedMedia) -> Void = { _, _ in }
+    /// Switches to the full Tools tab.
+    var onSeeAllTools: () -> Void = {}
+    /// Switches to the full Files tab.
+    var onSeeAllFiles: () -> Void = {}
 
-    // Import
-    @State private var importedMedia: ImportedMedia?
-    @State private var pendingChoice: (tool: Tool, media: ImportedMedia)?
+    // Import State
     @State private var isFileImporterPresented = false
     @State private var isPhotoPickerPresented = false
+    @State private var isCameraPresented = false
+    @State private var isSettingsPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var isDropTargeted = false
-    @State private var isImporting = false
-    @State private var importAlert: String?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                    header
-                    SearchBar(text: $viewModel.searchText)
-                        .padding(.horizontal, AppSpacing.lg)
+            ZStack(alignment: .top) {
+                AmbientCanvasBackground()
 
-                    if viewModel.isSearching {
-                        searchResultsSection
-                    } else {
-                        ImportDropZone(isTargeted: isDropTargeted, isBusy: isImporting,
-                                       onPhotos: { isPhotoPickerPresented = true },
-                                       onFiles: { isFileImporterPresented = true })
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                        SearchBar(text: $viewModel.searchText)
                             .padding(.horizontal, AppSpacing.lg)
-                        if !recentItems.isEmpty {
-                            recentSection
+
+                        if viewModel.isSearching {
+                            searchResultsSection
+                        } else {
+                            ImportDropZone(
+                                stagedMedia: appState.stagedMedia,
+                                thumbnail: appState.stagedThumbnail,
+                                thumbnails: appState.stagedThumbnails,
+                                title: appState.stagedTitle,
+                                detail: appState.stagedDetail,
+                                isLoading: appState.isLoadingStaged,
+                                isTargeted: isDropTargeted,
+                                isBusy: viewModel.isImporting,
+                                onPhotos: { isPhotoPickerPresented = true },
+                                onFiles: { isFileImporterPresented = true },
+                                onScanDocument: {
+                                    if let scanTool = Tool.all.first(where: { $0.id == .scanDocument }) {
+                                        onSelectTool(scanTool)
+                                    }
+                                },
+                                onCamera: {
+                                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                                        isCameraPresented = true
+                                    } else {
+                                        viewModel.importAlert = "Camera is not available on this device."
+                                    }
+                                },
+                                onAction: { tool in
+                                    if let media = appState.stagedMedia {
+                                        onImport(tool, media)
+                                    }
+                                },
+                                onShare: {
+                                    if let firstURL = appState.stagedMedia?.items.first?.url {
+                                        ShareSheet.present([firstURL])
+                                    }
+                                },
+                                onClear: {
+                                    withAnimation(.snappy) {
+                                        appState.clearStaged()
+                                    }
+                                }
+                            )
+                            .padding(.horizontal, AppSpacing.lg)
+                            .dropDestination(for: DroppedFile.self) { files, _ in
+                                guard !files.isEmpty else { return false }
+                                finishImport(files.map { ImportService.item(for: $0.url) })
+                                return true
+                            } isTargeted: { isDropTargeted = $0 }
+
+                            quickActionsSection
+
+                            if !visibleRecentFiles.isEmpty {
+                                recentSection
+                            }
                         }
-                        toolsSections
+                    }
+                    .padding(.top, AppSpacing.sm)
+                    .padding(.bottom, AppSpacing.lg)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .navigationTitle("OneBox")
+            .navigationBarTitleDisplayMode(.large)
+            .modifier(NavigationSubtitleModifier(subtitle: "Useful tools. One place."))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Settings", systemImage: "gearshape") {
+                        isSettingsPresented = true
                     }
                 }
-                .padding(.vertical, AppSpacing.lg)
             }
-            .background(AppColors.background)
-            .navigationBarHidden(true)
+            .sheet(isPresented: $isSettingsPresented) {
+                SettingsView(showsCloseButton: true)
+            }
             .animation(.snappy, value: viewModel.searchText)
             .modifier(importModifiers)
+            .quickLookPreview($previewURL)
+            .alert("Import", isPresented: Binding(
+                get: { viewModel.importAlert != nil },
+                set: { if !$0 { viewModel.importAlert = nil } })
+            ) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(viewModel.importAlert ?? "")
+            }
         }
+        .modifier(ThemeColorSchemeModifier())
     }
 
     // MARK: - Import
 
     private var importModifiers: some ViewModifier {
         ImportModifiers(
-            importedMedia: $importedMedia,
-            pendingChoice: $pendingChoice,
             isFileImporterPresented: $isFileImporterPresented,
             isPhotoPickerPresented: $isPhotoPickerPresented,
+            isCameraPresented: $isCameraPresented,
             photoSelection: $photoSelection,
-            isDropTargeted: $isDropTargeted,
-            isImporting: $isImporting,
-            alertMessage: $importAlert,
-            onImport: onImport
+            isImporting: $viewModel.isImporting,
+            onFinishImport: { items in
+                finishImport(items)
+            }
         )
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(viewModel.greeting).appSecondary()
-            Text("Toolbox").appLargeTitle()
-            Text("Useful tools. One place.").appSecondary()
+    private func finishImport(_ items: [ImportedItem]) {
+        viewModel.isImporting = false
+        guard let media = ImportService.makeMedia(from: items) else {
+            items.forEach { ImportService.discardItem($0) }
+            viewModel.importAlert = items.isEmpty
+                ? "That file couldn't be opened. If it's in iCloud, wait for it to download and try again."
+                : "OneBox works with PDFs and images. That file type isn't supported yet."
+            return
         }
-        .padding(.horizontal, AppSpacing.lg)
+        withAnimation(.snappy) {
+            appState.stageMedia(media)
+        }
+    }
+
+    private func handleToolSelection(_ tool: Tool) {
+        if let media = appState.stagedMedia, tool.isCompatible(with: media) {
+            onImport(tool, media)
+        } else {
+            onSelectTool(tool)
+        }
     }
 
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            SectionHeader(title: "Recent")
+        let displayedFiles = Array(visibleRecentFiles.prefix(3))
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            SectionHeader(title: "Recent", actionTitle: "See All", action: onSeeAllFiles)
             VStack(spacing: 0) {
-                ForEach(recentItems.prefix(3)) { item in
-                    RecentFileRow(icon: iconFor(item), name: item.summary,
-                                  detail: item.timestamp.relativeDescription)
-                    if item.id != recentItems.prefix(3).last?.id {
+                ForEach(displayedFiles) { file in
+                    Button {
+                        if FileService.exists(file) {
+                            previewURL = FileService.url(for: file)
+                        }
+                    } label: {
+                        RecentFileRow(icon: icon(for: file),
+                                      name: file.filename,
+                                      detail: file.createdAt.relativeDescription)
+                    }
+                    .buttonStyle(.plain)
+                    if file.id != displayedFiles.last?.id {
                         Divider().padding(.leading, 62)
                     }
                 }
             }
-            .background(AppColors.card, in: RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                    .strokeBorder(AppColors.cardStroke, lineWidth: 1)
-            )
+            .modifier(TranslucentGlassCardModifier(cornerRadius: AppRadius.medium))
             .padding(.horizontal, AppSpacing.lg)
         }
     }
 
-    private var toolsSections: some View {
-        ForEach(ToolCategory.allCases, id: \.self) { category in
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                SectionHeader(title: category.rawValue)
+    private var quickActionsSection: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            SectionHeader(title: "Quick Actions", actionTitle: "All Tools", action: onSeeAllTools)
 
-                // Primary (hero) tools for this category get the large card.
-                ForEach(viewModel.primaryTools.filter { $0.category == category }) { tool in
-                    Button { onSelectTool(tool) } label: {
-                        LargeToolCard(tool: tool)
-                    }
-                    .buttonStyle(.plain)
+            if isWarmOrganic {
+                warmOrganicQuickActions
                     .padding(.horizontal, AppSpacing.lg)
-                }
-
-                // Remaining tools shown two-up in an adaptive grid.
-                let secondary = viewModel.tools(in: category)
-                if !secondary.isEmpty {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: AppSpacing.md),
-                                         GridItem(.flexible(), spacing: AppSpacing.md)],
-                              spacing: AppSpacing.md) {
-                        ForEach(secondary) { tool in
-                            Button { onSelectTool(tool) } label: {
-                                ToolCard(tool: tool)
-                            }
-                            .buttonStyle(.plain)
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: AppSpacing.md),
+                        GridItem(.flexible(), spacing: AppSpacing.md)
+                    ],
+                    spacing: AppSpacing.md
+                ) {
+                    ForEach(viewModel.quickActions) { tool in
+                        Button { handleToolSelection(tool) } label: {
+                            QuickToolTile(tool: tool)
                         }
+                        .buttonStyle(ScalePressButtonStyle())
                     }
-                    .padding(.horizontal, AppSpacing.lg)
                 }
+                .padding(.horizontal, AppSpacing.lg)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var warmOrganicQuickActions: some View {
+        let actions = viewModel.quickActions
+        VStack(spacing: AppSpacing.md) {
+            if let first = actions.first {
+                Button { handleToolSelection(first) } label: {
+                    WarmOrganicActionCard(tool: first, palette: WarmOrganicTokens.palette(for: first.id), isFullWidth: true)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+            }
+
+            if actions.count >= 3 {
+                HStack(spacing: AppSpacing.md) {
+                    Button { handleToolSelection(actions[1]) } label: {
+                        WarmOrganicActionCard(tool: actions[1], palette: WarmOrganicTokens.palette(for: actions[1].id), isFullWidth: false)
+                    }
+                    .buttonStyle(ScalePressButtonStyle())
+
+                    Button { handleToolSelection(actions[2]) } label: {
+                        WarmOrganicActionCard(tool: actions[2], palette: WarmOrganicTokens.palette(for: actions[2].id), isFullWidth: false)
+                    }
+                    .buttonStyle(ScalePressButtonStyle())
+                }
+            }
+
+            if actions.count >= 4 {
+                Button { handleToolSelection(actions[3]) } label: {
+                    WarmOrganicActionCard(tool: actions[3], palette: WarmOrganicTokens.palette(for: actions[3].id), isFullWidth: true)
+                }
+                .buttonStyle(ScalePressButtonStyle())
             }
         }
     }
@@ -145,7 +272,7 @@ struct HomeView: View {
                     SectionHeader(title: category.rawValue)
                     VStack(spacing: 0) {
                         ForEach(viewModel.searchResults.filter { $0.category == category }) { tool in
-                            Button { onSelectTool(tool) } label: {
+                            Button { handleToolSelection(tool) } label: {
                                 RecentFileRow(icon: tool.icon, name: tool.title, detail: tool.subtitle)
                             }
                             .buttonStyle(.plain)
@@ -158,8 +285,13 @@ struct HomeView: View {
         }
     }
 
-    private func iconFor(_ item: RecentItem) -> String {
-        Tool.all.first(where: { $0.id.rawValue == item.toolID })?.icon ?? "clock"
+    private func icon(for file: ProcessedFile) -> String {
+        switch ProcessedFileKind(rawValue: file.kind) {
+        case .pdf: return "doc.fill"
+        case .image: return "photo.fill"
+        case .text: return "text.alignleft"
+        case .none: return "doc"
+        }
     }
 }
 
@@ -173,20 +305,14 @@ private extension Date {
     }
 }
 
-/// All the import plumbing for Home, kept out of the main view body.
+/// All the import picker plumbing for Home, kept out of the main view body.
 private struct ImportModifiers: ViewModifier {
-    @Binding var importedMedia: ImportedMedia?
-    @Binding var pendingChoice: (tool: Tool, media: ImportedMedia)?
     @Binding var isFileImporterPresented: Bool
     @Binding var isPhotoPickerPresented: Bool
+    @Binding var isCameraPresented: Bool
     @Binding var photoSelection: [PhotosPickerItem]
-    @Binding var isDropTargeted: Bool
     @Binding var isImporting: Bool
-    @Binding var alertMessage: String?
-    var onImport: (Tool, ImportedMedia) -> Void
-
-    /// Tracks what the sheet showed, so it can be cleaned up if dismissed.
-    @State private var lastShown: ImportedMedia?
+    var onFinishImport: ([ImportedItem]) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -197,7 +323,7 @@ private struct ImportModifiers: ViewModifier {
                 isImporting = true
                 Task {
                     let items = await Task.detached { ImportService.stagePicked(urls) }.value
-                    finish(items)
+                    onFinishImport(items)
                 }
             }
             .photosPicker(isPresented: $isPhotoPickerPresented,
@@ -205,6 +331,30 @@ private struct ImportModifiers: ViewModifier {
                           maxSelectionCount: 50,
                           selectionBehavior: .ordered,
                           matching: .images)
+            .fullScreenCover(isPresented: $isCameraPresented) {
+                CameraPicker { image in
+                    isCameraPresented = false
+                    guard let image else { return }
+                    isImporting = true
+                    Task {
+                        let items: [ImportedItem] = await Task.detached {
+                            guard let data = image.jpegData(compressionQuality: 0.92) else { return [] }
+                            let rawTemp = FileManager.default.temporaryDirectory
+                                .appendingPathComponent("Photo-\(UUID().uuidString.prefix(6)).jpg")
+                            do {
+                                try data.write(to: rawTemp, options: .atomic)
+                                defer { try? FileManager.default.removeItem(at: rawTemp) }
+                                let stagedURL = try ImportService.copyIn(rawTemp)
+                                return [ImportService.item(for: stagedURL)]
+                            } catch {
+                                return []
+                            }
+                        }.value
+                        onFinishImport(items)
+                    }
+                }
+                .ignoresSafeArea()
+            }
             .onChange(of: photoSelection) { _, selection in
                 guard !selection.isEmpty else { return }
                 photoSelection = []
@@ -216,59 +366,149 @@ private struct ImportModifiers: ViewModifier {
                             items.append(ImportedItem(url: file.url, name: file.name))
                         }
                     }
-                    finish(items)
+                    onFinishImport(items)
                 }
-            }
-            .dropDestination(for: DroppedFile.self) { files, _ in
-                guard !files.isEmpty else { return false }
-                finish(files.map { ImportService.item(for: $0.url) })
-                return true
-            } isTargeted: { isDropTargeted = $0 }
-            .sheet(item: $importedMedia, onDismiss: {
-                if let choice = pendingChoice {
-                    pendingChoice = nil
-                    onImport(choice.tool, choice.media)
-                } else if let media = lastShown {
-                    ImportService.discard(media)
-                }
-                lastShown = nil
-            }) { media in
-                ImportActionsSheet(
-                    media: media,
-                    onChoose: { tool in
-                        pendingChoice = (tool, media)
-                        importedMedia = nil
-                    },
-                    onCancel: { importedMedia = nil }
-                )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
-            .alert("Import", isPresented: Binding(
-                get: { alertMessage != nil },
-                set: { if !$0 { alertMessage = nil } })
-            ) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text(alertMessage ?? "")
             }
     }
+}
 
-    private func finish(_ items: [ImportedItem]) {
-        isImporting = false
-        guard let media = ImportService.makeMedia(from: items) else {
-            items.forEach { try? FileManager.default.removeItem(at: $0.url.deletingLastPathComponent()) }
-            alertMessage = items.isEmpty
-                ? "That file couldn't be opened. If it's in iCloud, wait for it to download and try again."
-                : "Toolbox works with PDFs and images. That file type isn't supported yet."
-            return
+private struct CameraPicker: UIViewControllerRepresentable {
+    var onComplete: (UIImage?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onComplete: onComplete)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onComplete: (UIImage?) -> Void
+
+        init(onComplete: @escaping (UIImage?) -> Void) {
+            self.onComplete = onComplete
         }
-        lastShown = media
-        importedMedia = media
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            onComplete(image)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onComplete(nil)
+        }
+    }
+}
+
+private struct WarmOrganicActionCard: View {
+    let tool: Tool
+    let palette: WarmOrganicTokens.BotanicalPalette
+    let isFullWidth: Bool
+
+    var body: some View {
+        Group {
+            if isFullWidth {
+                HStack(spacing: 14) {
+                    iconSquircle
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tool.title)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(tool.subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(palette.text.opacity(0.5))
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    iconSquircle
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tool.title)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(tool.subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.bg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusCard, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var iconSquircle: some View {
+        Image(systemName: tool.icon)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 42, height: 42)
+            .background(palette.iconBg, in: RoundedRectangle(cornerRadius: WarmOrganicTokens.radiusIcon, style: .continuous))
+    }
+}
+
+private struct QuickToolTile: View {
+    let tool: Tool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Image(tool.assetImage)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 40, height: 40)
+                .blendMode(.screen)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tool.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppColors.primary)
+                    .lineLimit(1)
+
+                Text(tool.subtitle)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(AppColors.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(TranslucentGlassCardModifier(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct NavigationSubtitleModifier: ViewModifier {
+    let subtitle: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.navigationSubtitle(subtitle)
+        } else {
+            content
+        }
     }
 }
 
 #Preview {
     HomeView()
+        .environment(AppState())
         .modelContainer(for: [RecentItem.self, ProcessedFile.self], inMemory: true)
 }

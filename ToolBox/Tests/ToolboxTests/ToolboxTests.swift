@@ -369,7 +369,7 @@ final class BarcodeParsingTests: XCTestCase {
     }
 
     func testParsesEscapedCharactersAndOpenNetworks() throws {
-        let escaped = try XCTUnwrap(BarcodeScannerService.parseWiFi("WIFI:T:WPA;S:My\;Net;P:pa\\:ss;;"))
+        let escaped = try XCTUnwrap(BarcodeScannerService.parseWiFi(#"WIFI:T:WPA;S:My\;Net;P:pa\:ss;;"#))
         XCTAssertEqual(escaped.ssid, "My;Net")
         XCTAssertEqual(escaped.password, "pa:ss")
 
@@ -473,9 +473,24 @@ final class SettingsPersistenceTests: XCTestCase {
 
 @MainActor
 final class StorageAndHistoryTests: XCTestCase {
+    private var container: ModelContainer!
+
+    override func setUp() {
+        super.setUp()
+        container = try? ModelContainer(for: RecentItem.self, ProcessedFile.self,
+                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    override func tearDown() {
+        container = nil
+        super.tearDown()
+    }
+
     private func makeContext() throws -> ModelContext {
-        let container = try ModelContainer(for: RecentItem.self, ProcessedFile.self,
+        if container == nil {
+            container = try ModelContainer(for: RecentItem.self, ProcessedFile.self,
                                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        }
         return container.mainContext
     }
 
@@ -500,6 +515,40 @@ final class StorageAndHistoryTests: XCTestCase {
     func testClearingGeneratedFilesRemovesFilesAndRecords() throws {
         let context = try makeContext()
         let name = "ut-clear-\(UUID().uuidString).txt"
+        let url = FileService.documentsDirectory.appendingPathComponent(name)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let file = ProcessedFile(filename: name, kind: .text, byteSize: 1, relativePath: name)
+        context.insert(file)
+        try context.save()
+
+        SettingsViewModel().clearGeneratedFiles([file], in: context)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ProcessedFile>()).count, 0)
+    }
+
+    func testDeletingFileRemovesRecordAndDiskFile() throws {
+        let context = try makeContext()
+        let name = "ut-delete-\(UUID().uuidString).txt"
+        let url = FileService.documentsDirectory.appendingPathComponent(name)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let file = ProcessedFile(filename: name, kind: .text, byteSize: 1, relativePath: name)
+        context.insert(file)
+        try context.save()
+
+        FilesViewModel().delete(file, in: context)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ProcessedFile>()).count, 0)
+    }
+
+    func testClearingGeneratedFilesRemovesRecordsAndDiskFiles() throws {
+        let context = try makeContext()
+        let name = "ut-clear-files-\(UUID().uuidString).txt"
         let url = FileService.documentsDirectory.appendingPathComponent(name)
         try Data("x".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
