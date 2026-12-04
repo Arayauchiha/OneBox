@@ -1,5 +1,5 @@
 
-# Toolbox
+# OneBox
 
 **Useful tools. One place.**
 
@@ -21,9 +21,9 @@ A privacy-first iOS utility app: scan documents, compress and resize files, read
 | <img width="240" height="500" alt="settings" src="https://github.com/user-attachments/assets/85dc014f-fe11-4f35-b779-9985b36f1677" />|
 | <img width="240" height="500" alt="scanpage" src="https://github.com/user-attachments/assets/8de9d093-88ef-4b8e-b9ab-7ad8e62c12e5" />|
 
-## Why Toolbox?
+## Why OneBox?
 
-Most "PDF / scanner / compressor" apps are slow, ad-filled, or upload your files to a server. Toolbox does everything **locally** using Apple's own frameworks. There is no backend, no account, no analytics and no third-party SDK. Your files never leave your phone.
+Most "PDF / scanner / compressor" apps are slow, ad-filled, or upload your files to a server. OneBox does everything **locally** using Apple's own frameworks. There is no backend, no account, no analytics and no third-party SDK. Your files never leave your phone.
 
 ## Features
 
@@ -39,7 +39,7 @@ Most "PDF / scanner / compressor" apps are slow, ad-filled, or upload your files
 | **OCR** | Extract text from the camera, photos or PDFs. Edit the result, copy or share it, or export as TXT or PDF. |
 
 ### Import anything
-Drop or pick a PDF or photo on the Home screen and Toolbox shows only the actions that work for it:
+Drop or pick a PDF or photo on the Home screen and OneBox shows only the actions that work for it:
 
 - **PDF** → Compress, Extract Text
 - **Photo(s)** → Compress, Resize, Extract Text, Scan QR/Barcode
@@ -85,16 +85,16 @@ Drop or pick a PDF or photo on the Home screen and Toolbox shows only the action
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/<your-username>/Toolbox.git
-   cd Toolbox
+   git clone https://github.com/<your-username>/OneBox.git
+   cd OneBox
    ```
 2. Open the project in Xcode and select your development team under **Signing & Capabilities**.
 3. Make sure the following keys exist on the target's **Info** tab:
 
    | Key | Suggested value |
    |---|---|
-   | `NSCameraUsageDescription` | Toolbox uses the camera to scan documents and codes. Nothing is uploaded. |
-   | `NSPhotoLibraryAddUsageDescription` | Toolbox saves your processed images to Photos when you ask it to. |
+   | `NSCameraUsageDescription` | OneBox uses the camera to scan documents and codes. Nothing is uploaded. |
+   | `NSPhotoLibraryAddUsageDescription` | OneBox saves your processed images to Photos when you ask it to. |
    | `UIFileSharingEnabled` | YES |
    | `LSSupportsOpeningDocumentsInPlace` | YES |
 
@@ -104,7 +104,7 @@ Drop or pick a PDF or photo on the Home screen and Toolbox shows only the action
 ## Project structure
 
 ```
-Toolbox/
+OneBox/
 ├── App/                 App entry, ContentView (tabs), AppState
 ├── DesignSystem/        Colors, Typography, Spacing, reusable components
 │   └── Components/      ToolCard, ProcessingView, SuccessView, ImportDropZone, ...
@@ -131,7 +131,7 @@ The architecture follows one rule: **views display, view models coordinate, serv
 
 Unit tests cover tool search, resize math and real resizing, compression, file naming and renaming, PDF creation and compression, OCR on a rendered image, barcode / Wi-Fi / URL parsing, settings persistence, history clearing and the import logic. A small UI test suite covers launch, onboarding, tab navigation, search and opening the scanner screens.
 
-Run with **⌘U** in Xcode. If your module isn't named `Toolbox`, update the `@testable import` line at the top of the unit test file.
+Run with **⌘U** in Xcode. If your module isn't named `OneBox`, update the `@testable import` line at the top of the unit test file.
 
 ## Known limitations
 
